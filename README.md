@@ -89,11 +89,18 @@ two after that. T-clock goes amber in the last minute and green from T-0.
   for it (shown as `Δ+1.4s` in the status line). The schedule refreshes
   every minute within 10 min of T-0 (picks up holds, recycles, and the
   actual liftoff time NSF swaps in), every 2 min within the hour, and
-  less often further out. The last data is stored on the watch, so the
-  clock keeps running if the phone loses signal at the Cape.
+  less often further out. The phone remembers your pick and the last good
+  launch list + timeline (Zepp app settingsStorage) and serves that copy
+  when a fetch fails, so the clock keeps going with no cell signal at the
+  Cape as long as the watch can still reach the phone over Bluetooth.
 - **Screen**: stays on from T-15 min to T+15 min; tap the big clock to pin
   it on any time. If it does go dark, waking the watch reopens the app.
   Tap the status line to refresh now.
+
+Bip 6 gotcha: importing `@zos/storage` in a page blanks that page (the
+module fails to load, status bar stays up, no error anywhere). Found with
+probe pages on 2026-12-03; `@zos/display`, `@zos/fs`, `@zos/router` and ZML
+all load fine. Hence no watch-side storage; see `utils/device.js`.
 
 Test without a watch: `node --no-warnings test/smoke.mjs` (formatter checks
 plus a live API pull) and `TZ=America/New_York node --no-warnings
