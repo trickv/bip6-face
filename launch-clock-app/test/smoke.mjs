@@ -5,7 +5,7 @@
 // and prints what the watch would show at a few moments around T-0.
 import assert from 'node:assert/strict'
 import { shortLabel, buildLaunches, buildTimeline, ll2WindowUrl, matchLl2, parseDuration, parseIso, isPrecise } from '../app-side/launches.js'
-import { fmtIn, fmtOffset, fmtT, milestoneWindow, resolveSelection, tSeconds } from '../shared/clock.js'
+import { fmtIn, fmtOffset, fmtT, milestoneWindow, resolveSelection, tSeconds } from '../utils/clock.js'
 
 // --- units
 assert.equal(parseDuration('-PT38M'), -2280)

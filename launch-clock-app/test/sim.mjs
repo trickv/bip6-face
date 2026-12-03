@@ -8,13 +8,16 @@ register('./hooks.mjs', import.meta.url)
 const ui = await import('./mocks/ui.mjs')
 const router = await import('./mocks/router.mjs')
 const display = await import('./mocks/display.mjs')
-const { LocalStorage } = await import('./mocks/storage.mjs')
 
 // --- globals the Zepp runtimes provide
 let captured = null
 globalThis.Page = (def) => { captured = def }
 globalThis.AppSideService = (def) => { captured = def }
-globalThis.getApp = () => ({ _options: { globalData: {} } })
+const app = { _options: { globalData: {} } }
+globalThis.getApp = () => app
+// the phone side's persistent settingsStorage
+const phoneStore = new Map()
+globalThis.settings = { settingsStorage: { getItem: (k) => phoneStore.get(k), setItem: (k, v) => phoneStore.set(k, String(v)) } }
 const nodeFetch = globalThis.fetch
 globalThis.fetch = async (o) => {
   const r = await nodeFetch(typeof o === 'string' ? o : o.url)
@@ -58,7 +61,7 @@ await until(() => !page.fetching && page.lc)
 dump('first load (auto) · now', start)
 
 const want = +process.argv[2] || 0
-const ls = new LocalStorage()
+const { storage: ls } = await import('../utils/device.js')
 const fl = want ? page.lc.launches.find((l) => l.i === want) : page.lc.launches.find((l) => l.fl)
 if (fl) {
   ls.setItem('sel', fl.i)
@@ -86,4 +89,15 @@ dump('picker', before)
 const row = ui.widgets.slice(before).find((w) => w.handlers.length && w.props.text === 'Auto: next launch')
 row.handlers[0]()
 console.log('tap Auto → sel =', ls.getItem('sel', 'none'), '· nav', router.nav.join(' → '))
+
+// phone-side memory: a fresh app launch (empty watch memory) asks with
+// sel=null and gets the stored pick back; a dead network serves the cache
+console.log('phone stored sel:', phoneStore.get('sel'))
+side.onRequest({ method: 'LAUNCHES', params: { sel: 7369 } }, () => {})
+await new Promise((r) => setTimeout(r, 4000))
+const fresh = await new Promise((ok) => side.onRequest({ method: 'LAUNCHES', params: { sel: null } }, (_e, d) => ok(d)))
+console.log('fresh launch gets sel', fresh.sel)
+globalThis.fetch = async () => { throw new Error('no signal') }
+const off = await new Promise((ok) => side.onRequest({ method: 'LAUNCHES', params: { sel: null } }, (_e, d) => ok(d)))
+console.log('offline:', off.stale, '·', off.launches.length, 'launches, sel', off.sel, ', timeline', off.tl && off.tl.items.length)
 process.exit(0)

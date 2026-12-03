@@ -1,8 +1,8 @@
 // Launch picker: "Auto" (follow the next launch) plus the upcoming launches
 // from the last fetch. Space Coast launches get an amber second line.
 import * as hmUI from '@zos/ui'
-import { go, showError, storage } from '../shared/device'
-import { fmtNet, resolveSelection } from '../shared/clock'
+import { go, showError, storage } from '../utils/device'
+import { fmtNet, resolveSelection } from '../utils/clock'
 
 const W = 390
 const MARGIN = 24
@@ -48,8 +48,7 @@ Page({
     })
 
     const choose = (id) => () => {
-      if (id) storage.setItem('sel', id)
-      else storage.removeItem('sel')
+      storage.setItem('sel', id) // 0 = auto; the clock page tells the phone
       go('page/index')
     }
 

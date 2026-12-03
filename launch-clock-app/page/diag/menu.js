@@ -5,10 +5,11 @@ import * as hmUI from '@zos/ui'
 import * as router from '@zos/router'
 
 const PROBES = [
-  ['1 ZML page', 'page/diag/zml'],
-  ['2 ZML + phone ping', 'page/diag/ping'],
-  ['3 clock/device libs', 'page/diag/libs'],
-  ['4 Launch Clock', 'page/index']
+  ['A @zos/storage', 'page/diag/storage'],
+  ['B @zos/display', 'page/diag/display'],
+  ['C @zos/fs', 'page/diag/fs'],
+  ['D clock libs (no storage)', 'page/diag/libs'],
+  ['E Launch Clock', 'page/index']
 ]
 
 Page({
@@ -22,9 +23,9 @@ Page({
     })
     PROBES.forEach((p, i) => {
       hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 40, y: 90 + i * 80, w: 310, h: 64, radius: 16,
+        x: 40, y: 80 + i * 68, w: 310, h: 58, radius: 16,
         normal_color: 0x1d2a3a, press_color: 0x2d4a6a,
-        text: p[0], text_size: 26, color: 0xffffff,
+        text: p[0], text_size: 24, color: 0xffffff,
         click_func: () => router.push({ url: p[1] })
       })
     })

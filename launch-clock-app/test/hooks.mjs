@@ -3,7 +3,6 @@
 const MOCKS = {
   '@zos/ui': 'ui.mjs',
   '@zos/router': 'router.mjs',
-  '@zos/storage': 'storage.mjs',
   '@zos/display': 'display.mjs',
   '@zeppos/zml/base-page': 'zml.mjs',
   '@zeppos/zml/base-side': 'zml.mjs'

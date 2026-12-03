@@ -3,7 +3,7 @@
 // timeline for the selected launch from Launch Library 2. The watch gets a
 // compact payload and needs no network of its own.
 import { BaseSideService } from '@zeppos/zml/base-side'
-import { resolveSelection } from '../shared/clock'
+import { resolveSelection } from '../utils/clock'
 import {
   buildLaunches,
   buildTimeline,
@@ -15,6 +15,31 @@ const NSF = 'https://nextspaceflight.com/api/'
 const LOOKUP_TTL = 6 * 3600000 // rocket configs + pads barely change
 const TIMELINE_TTL = 30 * 60000 // LL2 allows ~15 anonymous calls an hour
 const TIMELINE_RETRY = 5 * 60000
+
+// The phone keeps the watch's launch choice and the last good response, so a
+// fresh app launch (or a fetch with no cell signal) still has data. The
+// watch itself has no usable persistent storage (see utils/device.js).
+function store() {
+  try {
+    if (typeof settings !== 'undefined' && settings.settingsStorage) return settings.settingsStorage
+  } catch (e) {}
+  return null
+}
+function load(key) {
+  try {
+    const s = store()
+    const v = s && s.getItem(key)
+    return v ? JSON.parse(v) : null
+  } catch (e) {
+    return null
+  }
+}
+function save(key, v) {
+  try {
+    const s = store()
+    if (s) s.setItem(key, JSON.stringify(v))
+  } catch (e) {}
+}
 
 let lookups = null // { at, configs, pads }
 const timelines = {} // nsf id -> { at, ok, items, ll2 }
@@ -68,18 +93,31 @@ async function getTimeline(launch, now) {
 async function getLaunches(params, res) {
   const now = Date.now()
   params = params || {}
+  // sel: a launch id, 0 for auto, or null/undefined = "use what you stored"
+  let selId = params.sel
+  if (selId === null || selId === undefined) selId = load('sel') || 0
+  else save('sel', selId)
   try {
     const [list, lk] = await Promise.all([getJson(NSF + 'launches/'), getLookups(now)])
-    const launches = buildLaunches(list.list, lk.configs, lk.pads, now, params.sel, 8)
-    const sel = resolveSelection(launches, params.sel, now)
+    const launches = buildLaunches(list.list, lk.configs, lk.pads, now, selId, 8)
+    const sel = resolveSelection(launches, selId, now)
     let tl = null
     if (sel) {
       const t = await getTimeline(sel, now)
       tl = { i: sel.i, items: t.items, ll2: t.ll2 }
     }
-    res(null, { now: Date.now(), launches: launches, tl: tl })
+    const out = { now: Date.now(), launches: launches, tl: tl, sel: selId }
+    save('last', out)
+    res(null, out)
   } catch (e) {
-    res(null, { error: 'fetch failed: ' + ((e && e.message) || e) })
+    const last = load('last')
+    if (last && last.launches) {
+      last.sel = selId
+      last.stale = 'offline: ' + ((e && e.message) || e)
+      res(null, last)
+    } else {
+      res(null, { error: 'fetch failed: ' + ((e && e.message) || e) })
+    }
   }
 }
 

@@ -2,10 +2,12 @@
 // the firmware doesn't export fails the whole page module at load time
 // (blank screen, status bar still up); namespace imports plus existence
 // checks turn a missing API into a no-op instead.
+//
+// @zos/storage is deliberately not used: importing it blanks the page on
+// the Bip 6 (diagnosed 2026-12-03 with the probe pages).
 import * as hmUI from '@zos/ui'
 import * as display from '@zos/display'
 import * as router from '@zos/router'
-import * as zstorage from '@zos/storage'
 
 export function dcall(name, arg) {
   try {
@@ -20,13 +22,17 @@ export function go(url) {
   else if (typeof router.push === 'function') router.push({ url: url })
 }
 
-// LocalStorage if the firmware has it, else an in-memory stand-in (the app
-// then just loses its offline cache between launches).
+// Key-value store shared by the pages for as long as the app is open,
+// kept on the app's globalData. Persistence across launches lives on the
+// phone (side service settingsStorage); see app-side/index.js.
 function makeStorage() {
+  let m = null
   try {
-    if (typeof zstorage.LocalStorage === 'function') return new zstorage.LocalStorage()
-  } catch (e) {}
-  const m = {}
+    const g = getApp()._options.globalData
+    m = g.lcStore || (g.lcStore = {})
+  } catch (e) {
+    m = {}
+  }
   return {
     getItem: (k, d) => (k in m ? m[k] : d),
     setItem: (k, v) => {

@@ -2,7 +2,7 @@
 // milestone timeline. Tap the mission name to pick another launch; tap the
 // big clock to keep the screen on.
 import * as hmUI from '@zos/ui'
-import { dcall, errText, go, showError, storage } from '../shared/device'
+import { dcall, errText, go, showError, storage } from '../utils/device'
 import { BasePage } from '@zeppos/zml/base-page'
 import {
   fmtClock,
@@ -12,7 +12,7 @@ import {
   fmtT,
   milestoneWindow,
   resolveSelection
-} from '../shared/clock'
+} from '../utils/clock'
 
 const W = 390
 const MARGIN = 28
@@ -66,7 +66,7 @@ Page(
 
     init() {
       this.lc = loadJson('data') // { launches, tl, at }
-      this.selId = storage.getItem('sel', 0) || 0
+      this.selId = storage.getItem('sel', null) // null until the phone tells us
       this.offset = 0 // phone clock minus watch clock, when trusted
       this.nextFetch = 0
       this.fetching = false
@@ -271,7 +271,7 @@ Page(
       this.status = 'refreshing…'
       this.renderStatus()
       this.syncClock()
-        .then(() => this.request({ method: 'LAUNCHES', params: { sel: this.selId || null } }))
+        .then(() => this.request({ method: 'LAUNCHES', params: { sel: this.selId } }))
         .then((d) => {
           this.fetching = false
           const now = this.clockNow()
@@ -283,11 +283,15 @@ Page(
           // keep a timeline we already had if this response lacks one
           if (!d.tl && this.lc && this.lc.tl) d.tl = this.lc.tl
           d.at = now
+          if (this.selId === null && typeof d.sel === 'number') {
+            this.selId = d.sel // the phone remembers the pick across launches
+            storage.setItem('sel', d.sel)
+          }
           this.lc = d
           try {
             storage.setItem('data', JSON.stringify(d))
           } catch (e) {}
-          this.status = 'updated ' + fmtClock(new Date(now)).slice(0, 5)
+          this.status = (d.stale ? 'phone offline, cached' : 'updated') + ' ' + fmtClock(new Date(now)).slice(0, 5)
           const l = resolveSelection(d.launches, this.selId, now)
           this.nextFetch = now + (l ? refreshDelay(now - l.t) : 1800000)
           this.tick(true)

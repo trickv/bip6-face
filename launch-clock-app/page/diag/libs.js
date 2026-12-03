@@ -1,7 +1,7 @@
 // probe 3: my shared modules, no ZML
 import * as hmUI from '@zos/ui'
-import { fmtT, fmtNet } from '../../shared/clock'
-import { storage, dcall } from '../../shared/device'
+import { fmtT, fmtNet } from '../../utils/clock'
+import { storage, dcall } from '../../utils/device'
 
 Page({
   build() {
