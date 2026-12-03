@@ -1,0 +1,13 @@
+{
+  "name": "launch-clock-app",
+  "version": "1.0.1",
+  "description": "Launch countdown clock for the Amazfit Bip 6",
+  "main": "app.js",
+  "private": true,
+  "dependencies": {
+    "@zeppos/zml": "^0.0.38"
+  },
+  "devDependencies": {
+    "@zeppos/device-types": "^3.0.0"
+  }
+}

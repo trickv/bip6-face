@@ -27,6 +27,7 @@ day of week:
 - `assets/bip6/` — generated PNGs
 - `xeyes-app/` — bonus Mini Program: true xeyes, both pupils roll toward gravity via the accelerometer (apps get the `@zos` API that watchfaces can't have)
 - `v9n-card-app/` — bonus Mini Program: v9n consulting business card — logo screen, then swipe right through QR codes (v9n.us, blog, vCard with cell number)
+- `launch-clock-app/` — bonus Mini Program: launch countdown clock (see below)
 
 ## Build
 
@@ -59,7 +60,45 @@ The two bonus apps build the same way, each from its own directory:
 ```sh
 cd xeyes-app && zeus build        # or: zeus preview for an install QR
 cd v9n-card-app && python3 gen_cards.py && zeus build
+cd launch-clock-app && npm install && zeus build   # needs @zeppos/zml
 ```
+
+## Launch Clock
+
+A T-minus / T-plus clock for watching a launch in person. Top to bottom:
+wall clock (watch local time), mission, rocket · pad, the big T-clock, NET
+and status, then four rows of the milestone timeline: the last one passed
+(dim), the next one with its own countdown ("MECO in 1:05", amber), and the
+two after that. T-clock goes amber in the last minute and green from T-0.
+
+- **Data**: the phone-side service (`app-side/`) pulls the public
+  [Next Spaceflight](https://nextspaceflight.com) API: `/api/launches/` for
+  the schedule, `/api/configs/` and `/api/pads/` to name the rocket (`r`)
+  and pad (`p`). Only launches with a firm time are offered (NSF writes
+  "sometime in December" as `23:59:59.0000xxZ`). NSF keeps its launch
+  timelines behind sign-in, so the milestones come from
+  [Launch Library 2](https://thespacedevs.com) instead: the LL2 launch
+  with the closest NET within 6 h, same rocket preferred. LL2 allows about
+  15 anonymous calls an hour, so timelines are cached 30 min. LL2 has
+  timelines for SpaceX launches; most others show "no milestones".
+- **Picking**: tap the mission name. "Auto" follows the next launch and
+  holds it for an hour after T-0; a manual pick sticks until that launch is
+  6 h gone. Space Coast launches have an amber line in the picker.
+- **Accuracy**: the display flips on whole seconds. Each refresh pings the
+  phone and, if the watch clock is more than 1 s off the phone's, corrects
+  for it (shown as `Δ+1.4s` in the status line). The schedule refreshes
+  every minute within 10 min of T-0 (picks up holds, recycles, and the
+  actual liftoff time NSF swaps in), every 2 min within the hour, and
+  less often further out. The last data is stored on the watch, so the
+  clock keeps running if the phone loses signal at the Cape.
+- **Screen**: stays on from T-15 min to T+15 min; tap the big clock to pin
+  it on any time. If it does go dark, waking the watch reopens the app.
+  Tap the status line to refresh now.
+
+Test without a watch: `node --no-warnings test/smoke.mjs` (formatter checks
+plus a live API pull) and `TZ=America/New_York node --no-warnings
+test/sim.mjs [nsf-id]` (runs the real pages and side service against
+mocked `@zos` APIs and prints the screen at moments around T-0).
 
 ## Tweak
 
