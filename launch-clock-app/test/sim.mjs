@@ -33,9 +33,43 @@ const instance = (def) => Object.assign(Object.create(null), def, {
   request: (req) => new Promise((ok) => side.onRequest(req, (_e, data) => ok(data)))
 })
 
+// the bulb board, read back from the visible sprite slots: "[L] -32:15:07"
+const GLYPH = { minus: '-', plus: '+', nosign: ' ', colon: ':', dash: '_', blank: '·' }
+function boardLine(ws) {
+  const imgs = ws.filter((w) => w.type === 'IMG' && w.props.visible && /^k[LS]_/.test(w.props.src || ''))
+  const labs = ws.filter((w) => w.type === 'IMG' && w.props.visible && /^kLab/.test(w.props.src || ''))
+    .sort((a, b) => a.props.x - b.props.x).map((w) => w.props.src.replace(/^kLab[A-Z]?_/, '').slice(0, -4))
+  if (!imgs.length) return null
+  imgs.sort((a, b) => a.props.x - b.props.x)
+  const scale = imgs[0].props.src[1]
+  const text = imgs.map((w) => { const g = w.props.src.slice(3, -4); return GLYPH[g] || g }).join('')
+  return { y: imgs[0].props.y, text: '[' + scale + '] ' + text + '  ' + labs.join(' '), x0: imgs[0].props.x, x1: imgs[imgs.length - 1].props.x }
+}
+
+// SIM_FRAMES=<dir>: also save each dumped frame's widgets as JSON, for
+// test/render_frames.py to draw as watch-screen PNGs
+import { writeFileSync, mkdirSync } from 'node:fs'
+let frameNo = 0
+function saveFrame(title, ws) {
+  const dir = process.env.SIM_FRAMES
+  if (!dir) return
+  mkdirSync(dir, { recursive: true })
+  const keep = ws.filter((w) => w.props.visible !== false).map((w) => ({ type: w.type, ...w.props }))
+  const slug = String(++frameNo).padStart(2, '0') + '-' + title.replace(/[^a-z0-9+-]+/gi, '_').slice(0, 40)
+  writeFileSync(dir + '/' + slug + '.json', JSON.stringify({ title, widgets: keep }))
+}
+
 function dump(title, from) {
   console.log('\n┌── ' + title)
-  ui.widgets.slice(from).forEach((w) => {
+  const ws = ui.widgets.slice(from)
+  saveFrame(title, ws)
+  const b = boardLine(ws)
+  let shown = !b
+  ws.forEach((w) => {
+    if (!shown && w.type === 'TEXT' && w.props.y > b.y) {
+      console.log('│ y' + String(b.y).padStart(3) + ' board   ' + b.text + '   (x ' + b.x0 + '..' + b.x1 + ')')
+      shown = true
+    }
     if (w.type !== 'TEXT' || !w.props.text) return
     const col = '#' + (w.props.color || 0).toString(16).padStart(6, '0')
     console.log('│ y' + String(w.props.y).padStart(3) + ' ' + col + ' ' + (w.props.text_size || '') + 'px  ' + w.props.text)
@@ -71,7 +105,7 @@ if (fl) {
   page.nextFetch = 0
   page.tick(true)
   await until(() => !page.fetching && page.lc.tl && page.lc.tl.i === fl.i)
-  for (const el of [-26 * 3600, -1800, -400, -50, -1, 0, 70, 150, 540]) {
+  for (const el of [-(5 * 86400 + 3 * 3600 + 17 * 60 + 9), -26 * 3600, -1800, -400, -50, -1, 0, 70, 150, 540]) {
     shift = fl.t + el * 1000 - realNow() + 300
     page.nextFetch = Infinity // freeze data; we're time-travelling
     page.tick(true)

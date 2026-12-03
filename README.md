@@ -66,10 +66,25 @@ cd launch-clock-app && npm install && zeus build   # needs @zeppos/zml
 ## Launch Clock
 
 A T-minus / T-plus clock for watching a launch in person. Top to bottom:
-wall clock (watch local time), mission, rocket · pad, the big T-clock, NET
-and status, then four rows of the milestone timeline: the last one passed
-(dim), the next one with its own countdown ("MECO in 1:05", amber), and the
-two after that. T-clock goes amber in the last minute and green from T-0.
+wall clock (watch local time), mission, rocket · pad, the big countdown
+board, NET and status, then four rows of the milestone timeline: the last
+one passed (dim), the next one with its own countdown ("MECO in 1:05",
+amber), and the two after that.
+
+- **The board** is drawn after the KSC press-site countdown clock
+  (1969-2014), from NASA photos: italic seven-segment digits of round
+  bulbs (8 per segment, open corners, ~9.5° lean), a 9-bulb sign window
+  (`-` lights its 5-bulb bar while counting down, `+` all 9 after T-0; no
+  "T"), two-bulb colons near the top and bottom, a window per digit, and a
+  blue cap and band with HOUR / MINUTE / SECOND. Hours are zero-padded and
+  run to 99; further out a DAY group is added at a smaller size. With no
+  launch selected it shows the real clock's idle face (digits dark, minus
+  lit); while loading, one bar walks across a dark board. The board is
+  always amber, as the bulbs were; a failed launch turns the NET line red.
+  The real readout is ~117 bulbs wide, so the gaps between digits are cut
+  to ~30% (keeping their rhythm) to fit 4.5 px bulbs on the 390 px screen.
+  The sprites come from `gen_board.py`, which also writes the layout
+  metrics to `utils/board.js`; rerun it after changing any look parameter.
 
 - **Data**: the phone-side service (`app-side/`) pulls the public
   [Next Spaceflight](https://nextspaceflight.com) API: `/api/launches/` for
@@ -109,7 +124,9 @@ all load fine. Hence no watch-side storage; see `utils/device.js`.
 Test without a watch: `node --no-warnings test/smoke.mjs` (formatter checks
 plus a live API pull) and `TZ=America/New_York node --no-warnings
 test/sim.mjs [nsf-id]` (runs the real pages and side service against
-mocked `@zos` APIs and prints the screen at moments around T-0).
+mocked `@zos` APIs and prints the screen at moments around T-0). Add
+`SIM_FRAMES=<dir>` to save each frame, then `python3 test/render_frames.py
+<dir>` draws them as 390x450 PNGs with the real sprites.
 
 ## Tweak
 

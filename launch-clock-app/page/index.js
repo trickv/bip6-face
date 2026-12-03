@@ -5,14 +5,21 @@ import * as hmUI from '@zos/ui'
 import { dcall, errText, go, showError, storage } from '../utils/device'
 import { BasePage } from '@zeppos/zml/base-page'
 import {
+  BOARD_SLOTS,
+  boardGlyphs,
+  IDLE_GLYPHS,
+  LABELS_3,
+  LABELS_4,
   fmtClock,
   fmtIn,
   fmtNet,
   fmtOffset,
-  fmtT,
+  layoutBoard,
+  loadingGlyphs,
   milestoneWindow,
   resolveSelection
 } from '../utils/clock'
+import { BOARD } from '../utils/board'
 
 const W = 390
 const MARGIN = 28
@@ -22,14 +29,24 @@ const C_DIM = 0x8a919c
 const C_FAINT = 0x50555e
 const C_ACCENT = 0x5fb4ff
 const C_AMBER = 0xffb340
-const C_GREEN = 0x50c878
 const C_RED = 0xf05050
 const C_LINE = 0x1e222c
 
 const STATUS = { 0: 'TBD', 1: 'TBC', 2: 'Go', 5: 'In flight', 6: 'Success', 7: 'Partial fail', 8: 'Failure' }
 
+// The big countdown is a bulb board drawn from gen_board.py sprites, one IMG
+// per glyph slot, between a blue cap and a blue band carrying HOUR /
+// MINUTE / SECOND, like the KSC press-site clock. BOARD_TOP is the top of
+// the large-scale bulb grid.
+const BOARD_TOP = 106
+const BOARD_MAXW = 376
+const C_BLUE = 0x134e8a // the clock's blue trim
+const CAP_GAP = 8 // the cap sits just above the windows, at either scale
+const BAND_Y = BOARD_TOP + BOARD.L.h + 5
+const BAND_H = 16
+
 const ROWS = 4
-const ROW_Y = 254
+const ROW_Y = 250
 const ROW_H = 36
 const SCREEN_ON_WINDOW = 15 * 60000 // auto keep-awake either side of T-0
 const CLOCK_TRUST_MS = 1000 // apply the phone clock offset beyond this
@@ -106,12 +123,36 @@ Page(
         }, o))
 
       hmUI.createWidget(hmUI.widget.FILL_RECT, { x: 0, y: 0, w: W, h: 450, color: 0x000000 })
-      this.wClock = text({ y: 12, h: 44, text_size: 36, color: 0xcfd6e0 })
-      this.wName = text({ y: 60, h: 36, text_size: 28, color: C_ACCENT, text_style: hmUI.text_style.ELLIPSIS })
-      this.wSub = text({ y: 96, h: 26, text_size: 20, color: C_DIM, text_style: hmUI.text_style.ELLIPSIS })
-      this.wBig = text({ x: 0, w: W, y: 128, h: 76, text_size: 56, color: C_TEXT })
-      this.wNet = text({ y: 206, h: 26, text_size: 20, color: C_DIM })
-      hmUI.createWidget(hmUI.widget.FILL_RECT, { x: MARGIN, y: 242, w: W - 2 * MARGIN, h: 2, color: C_LINE })
+      this.wClock = text({ y: 4, h: 40, text_size: 34, color: 0xcfd6e0 })
+      this.wName = text({ y: 44, h: 30, text_size: 26, color: C_ACCENT, text_style: hmUI.text_style.ELLIPSIS })
+      this.wSub = text({ y: 74, h: 22, text_size: 19, color: C_DIM, text_style: hmUI.text_style.ELLIPSIS })
+      // the clock housing: blue cap above the black face, blue label band below
+      this.capY = BOARD_TOP - CAP_GAP
+      this.wCap = hmUI.createWidget(hmUI.widget.FILL_RECT, { x: 4, y: this.capY, w: W - 8, h: 4, color: C_BLUE })
+      hmUI.createWidget(hmUI.widget.FILL_RECT, { x: 4, y: BAND_Y, w: W - 8, h: BAND_H, color: C_BLUE })
+      // IMGs get an explicit box big enough for any sprite they will show,
+      // in case the firmware keeps the box of the image they were made with
+      const labW = Math.max.apply(null, Object.keys(BOARD.labels.L.w).map((k) => BOARD.labels.L.w[k]))
+      this.labels = []
+      for (let i = 0; i < LABELS_4.length; i++) {
+        const img = hmUI.createWidget(hmUI.widget.IMG, {
+          x: 0, y: BAND_Y, w: labW, h: BOARD.labels.L.h, src: BOARD.prefix + 'Lab_HOUR.png'
+        })
+        img.setProperty(hmUI.prop.VISIBLE, false)
+        this.labels.push({ w: img, src: '', x: -1, y: -1, vis: false })
+      }
+      // text stand-in for the board, used only for the "retry" error state
+      this.wBig = text({ x: 0, w: W, y: BOARD_TOP - 4, h: BOARD.L.h + 8, text_size: 56, color: C_AMBER })
+      this.slots = []
+      for (let i = 0; i < BOARD_SLOTS; i++) {
+        const img = hmUI.createWidget(hmUI.widget.IMG, {
+          x: 0, y: BOARD_TOP, w: BOARD.L.imgW, h: BOARD.L.imgH, src: BOARD.prefix + 'L_blank.png'
+        })
+        img.setProperty(hmUI.prop.VISIBLE, false)
+        this.slots.push({ w: img, src: '', x: -1, y: -1, vis: false })
+      }
+      this.wNet = text({ y: BAND_Y + BAND_H + 2, h: 24, text_size: 19, color: C_DIM })
+      hmUI.createWidget(hmUI.widget.FILL_RECT, { x: MARGIN, y: ROW_Y - 6, w: W - 2 * MARGIN, h: 2, color: C_LINE })
       this.wRows = []
       for (let i = 0; i < ROWS; i++) {
         const y = ROW_Y + i * ROW_H
@@ -128,11 +169,13 @@ Page(
       this.wSub.addEventListener(hmUI.event.CLICK_UP, pick)
       // tap the big clock to pin the screen on (again to go back to auto)
       // (with no data yet, the same tap retries the fetch instead)
-      this.wBig.addEventListener(hmUI.event.CLICK_UP, () => {
+      const bigTap = () => {
         if (this.lc) this.forceScreen = !this.forceScreen
         else this.nextFetch = 0
         this.tick(true)
-      })
+      }
+      this.wBig.addEventListener(hmUI.event.CLICK_UP, bigTap)
+      this.slots.forEach((sl) => sl.w.addEventListener(hmUI.event.CLICK_UP, bigTap))
       // tap the status line to refresh now
       this.wStatus.addEventListener(hmUI.event.CLICK_UP, () => {
         this.nextFetch = 0
@@ -205,8 +248,7 @@ Page(
       if (!l) {
         this.wName.setProperty(hmUI.prop.TEXT, launches.length ? 'no launch selected' : 'no launches')
         this.wSub.setProperty(hmUI.prop.TEXT, 'tap to pick')
-        this.wBig.setProperty(hmUI.prop.MORE, { text: 'T-:--:--', text_size: 56 })
-        this.wBig.setProperty(hmUI.prop.COLOR, C_FAINT)
+        this.showBoard(IDLE_GLYPHS) // the real clock's idle face: digits dark, minus lit
         this.wNet.setProperty(hmUI.prop.TEXT, '')
         this.renderRows(null, 0)
         this.setScreen(this.forceScreen)
@@ -217,13 +259,8 @@ Page(
       const diff = now - l.t
       this.wName.setProperty(hmUI.prop.TEXT, l.n)
       this.wSub.setProperty(hmUI.prop.TEXT, [l.v, l.p].filter(Boolean).join(' · '))
-      const big = fmtT(diff)
-      this.wBig.setProperty(hmUI.prop.MORE, { text: big, text_size: big.length > 10 ? 44 : 56 })
-      let color = C_TEXT
-      if (l.s === 8) color = C_RED
-      else if (diff >= 0) color = C_GREEN
-      else if (diff > -60000) color = C_AMBER
-      this.wBig.setProperty(hmUI.prop.COLOR, color)
+      this.showBoard(boardGlyphs(diff))
+      this.wNet.setProperty(hmUI.prop.COLOR, l.s === 8 ? C_RED : C_DIM)
       this.wNet.setProperty(
         hmUI.prop.TEXT,
         (diff < 0 ? 'NET ' : 'T-0 ') + fmtNet(l.t) + ' · ' + (STATUS[l.s] || 'status ' + l.s)
@@ -245,19 +282,90 @@ Page(
       if (this.lastError && !this.fetching) {
         this.wName.setProperty(hmUI.prop.TEXT, 'No launch data')
         this.wSub.setProperty(hmUI.prop.TEXT, this.lastError)
-        this.wBig.setProperty(hmUI.prop.MORE, { text: 'retry', text_size: 56 })
-        this.wBig.setProperty(hmUI.prop.COLOR, C_AMBER)
+        this.hideBoard()
+        this.wBig.setProperty(hmUI.prop.TEXT, 'retry')
         this.wNet.setProperty(hmUI.prop.TEXT, 'tap to try again · is the phone near?')
       } else {
         this.wName.setProperty(hmUI.prop.TEXT, 'Loading launches')
         this.wSub.setProperty(hmUI.prop.TEXT, 'Next Spaceflight via your phone')
-        this.wBig.setProperty(hmUI.prop.MORE, { text: ['·', '· ·', '· · ·'][secs % 3], text_size: 56 })
-        this.wBig.setProperty(hmUI.prop.COLOR, C_ACCENT)
+        this.showBoard(loadingGlyphs(secs)) // one lit bar walking across a dark board
         this.wNet.setProperty(hmUI.prop.TEXT, secs + ' s · usually about 10 s')
       }
       this.renderRows(null, 0)
       this.setScreen(this.forceScreen)
       this.renderStatus()
+    },
+
+    // Point the IMG slots at the glyph sprites, touching only slots whose
+    // sprite or position changed (most seconds that's one or two digits).
+    showBoard(glyphs) {
+      this.wBig.setProperty(hmUI.prop.TEXT, '')
+      const lay = layoutBoard(glyphs, BOARD, BOARD_MAXW)
+      const m = BOARD[lay.scale]
+      // centre the span including the italic lean; small boards sit on the
+      // same baseline as the large one, just above the band
+      const x0 = Math.floor((W - lay.span) / 2)
+      const y = BOARD_TOP + BOARD.L.h - lay.h
+      let n = 0
+      lay.items.forEach((it) => {
+        if (n >= this.slots.length) return
+        this.setSlot(this.slots[n++], BOARD.prefix + lay.scale + '_' + it.g + '.png', x0 + it.x - m.margin, y - m.margin)
+      })
+      for (; n < this.slots.length; n++) this.setSlot(this.slots[n], null)
+      // the cap rides just above the windows (the small board sits lower)
+      const capY = y - CAP_GAP
+      if (capY !== this.capY) {
+        this.wCap.setProperty(hmUI.prop.MORE, { x: 4, y: capY, w: W - 8, h: 4 })
+        this.capY = capY
+      }
+      // HOUR / MINUTE / SECOND (and DAY) centred under each digit group, at
+      // the cells' unleaned bottom edge where the band is; one label set
+      // per scale so the small board's words don't run together
+      const words = lay.groups.length === 4 ? LABELS_4 : LABELS_3
+      const ls = BOARD.labels[lay.scale]
+      const lh = ls.h
+      for (let i = 0; i < this.labels.length; i++) {
+        const grp = lay.groups[i]
+        const word = grp && words[i]
+        if (!word) {
+          this.setSlot(this.labels[i], null)
+          continue
+        }
+        const a = lay.items[grp[0]]
+        const b = lay.items[grp[1]]
+        const cx = x0 + (a.x + b.x + b.w) / 2
+        const lw = ls.w[word]
+        this.setSlot(this.labels[i], BOARD.prefix + ls.prefix + '_' + word + '.png',
+          Math.round(cx - lw / 2), BAND_Y + Math.floor((BAND_H - lh) / 2))
+      }
+    },
+
+    hideBoard() {
+      this.slots.forEach((sl) => this.setSlot(sl, null))
+      this.labels.forEach((sl) => this.setSlot(sl, null))
+    },
+
+    setSlot(sl, src, x, y) {
+      if (!src) {
+        if (sl.vis) {
+          sl.w.setProperty(hmUI.prop.VISIBLE, false)
+          sl.vis = false
+        }
+        return
+      }
+      if (sl.x !== x || sl.y !== y) {
+        sl.w.setProperty(hmUI.prop.MORE, { x: x, y: y })
+        sl.x = x
+        sl.y = y
+      }
+      if (sl.src !== src) {
+        sl.w.setProperty(hmUI.prop.SRC, src)
+        sl.src = src
+      }
+      if (!sl.vis) {
+        sl.w.setProperty(hmUI.prop.VISIBLE, true)
+        sl.vis = true
+      }
     },
 
     renderRows(items, diff) {

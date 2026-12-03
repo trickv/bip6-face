@@ -5,7 +5,8 @@
 // and prints what the watch would show at a few moments around T-0.
 import assert from 'node:assert/strict'
 import { shortLabel, buildLaunches, buildTimeline, ll2WindowUrl, matchLl2, parseDuration, parseIso, isPrecise } from '../app-side/launches.js'
-import { fmtIn, fmtOffset, fmtT, milestoneWindow, resolveSelection, tSeconds } from '../utils/clock.js'
+import { BOARD_SLOTS, boardGlyphs, layoutBoard, loadingGlyphs, fmtIn, fmtOffset, fmtT, milestoneWindow, resolveSelection, tSeconds } from '../utils/clock.js'
+import { BOARD } from '../utils/board.js'
 
 // --- units
 assert.equal(parseDuration('-PT38M'), -2280)
@@ -35,6 +36,27 @@ assert.deepEqual(milestoneWindow(items, 999, 4).map((m) => m.label + (m.past ? '
 assert.equal(shortLabel('Stage 1 LOX Load'), 'S1 LOX load')
 assert.equal(shortLabel('Booster Boostback Burn Startup'), 'Boostback start')
 assert.equal(shortLabel('MECO'), 'MECO')
+// bulb board
+const bg = (ms) => boardGlyphs(ms).map((g) => ({ minus: '-', plus: '+', colon: ':' }[g] || g)).join('')
+assert.equal(bg(-754000), '-00:12:34')
+assert.equal(bg(-500), '-00:00:01')
+assert.equal(bg(0), '+00:00:00')
+assert.equal(bg(-(43 * 3600) * 1000), '-43:00:00')
+assert.equal(bg(-(99 * 3600 + 3599) * 1000), '-99:59:59')
+assert.equal(bg(-100 * 3600 * 1000), '-04:04:00:00')
+assert.equal(bg(-(12 * 86400 + 4 * 3600 + 33 * 60 + 10) * 1000), '-12:04:33:10')
+assert.equal(bg(5000 * 86400 * 1000).slice(0, 5), '+999:')
+for (const ms of [-754000, -(99 * 3600 + 3599) * 1000, -(999 * 86400) * 1000]) {
+  const lay = layoutBoard(boardGlyphs(ms), BOARD, 376)
+  assert.ok(lay.span <= 376, 'board fits: ' + bg(ms) + ' ' + lay.span)
+  assert.ok(boardGlyphs(ms).length <= BOARD_SLOTS, 'fits the IMG slots')
+}
+assert.equal(boardGlyphs(-(999 * 86400) * 1000).length, BOARD_SLOTS, 'BOARD_SLOTS matches the longest readout')
+assert.equal(layoutBoard(boardGlyphs(-754000), BOARD, 376).scale, 'L')
+assert.deepEqual(layoutBoard(boardGlyphs(-754000), BOARD, 376).groups, [[1, 2], [4, 5], [7, 8]])
+assert.equal(layoutBoard(boardGlyphs(-100 * 3600 * 1000), BOARD, 376).scale, 'S')
+assert.equal(layoutBoard(boardGlyphs(-100 * 3600 * 1000), BOARD, 376).groups.length, 4)
+assert.equal(loadingGlyphs(0).filter((g) => g === 'dash').length, 1)
 console.log('units ok')
 
 // --- live

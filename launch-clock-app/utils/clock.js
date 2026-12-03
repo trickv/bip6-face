@@ -104,3 +104,100 @@ export function fmtNet(ms) {
   return DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' +
     two(d.getHours()) + ':' + two(d.getMinutes())
 }
+
+// --- bulb-board countdown (KSC press-site clock style) ----------------
+// The big clock is a row of sprite glyphs drawn by gen_board.py: digits
+// '0'-'9', 'blank' (all 56 bulbs dark) and 'dash' (middle bar only), the
+// sign window 'minus' / 'plus' / 'nosign' (all nine dark), and 'colon'.
+// Like the real clock: a sign (no 'T'), zero-padded HH:MM:SS, '-' while
+// counting down and '+' counting up after liftoff.
+
+const SIGNS = { minus: true, plus: true, nosign: true }
+
+export function isSign(g) {
+  return SIGNS[g] === true
+}
+
+// The page has one IMG per glyph; the longest readout (999 days) is
+// sign + 3 day digits + 3 colons + 6 digits.
+export const BOARD_SLOTS = 13
+
+// Hours run up to 99 ("-43:00:00"), as on the board's two hour digits.
+// Further out a zero-padded DAY group is added in front: "-05:03:17:09".
+export function boardGlyphs(diffMs) {
+  const s = tSeconds(diffMs)
+  const out = [diffMs < 0 ? 'minus' : 'plus']
+  const push2 = (n) => {
+    const t = two(n)
+    out.push(t[0], t[1])
+  }
+  const hours = Math.floor(s / 3600)
+  if (hours < 100) {
+    push2(hours)
+  } else {
+    const days = Math.min(999, Math.floor(s / 86400))
+    if (days < 100) push2(days)
+    else String(days).split('').forEach((c) => out.push(c))
+    out.push('colon')
+    push2(Math.floor((s % 86400) / 3600))
+  }
+  out.push('colon')
+  push2(Math.floor((s % 3600) / 60))
+  out.push('colon')
+  push2(s % 60)
+  return out
+}
+
+export function glyphWidth(g, m) {
+  if (g === 'colon') return m.colon
+  if (isSign(g)) return m.sign
+  return m.digit
+}
+
+// Lay glyphs out at the largest scale whose span (cells, gaps and the
+// italic lean of the last glyph's top) fits maxW. `board` is the metrics
+// object gen_board.py writes to utils/board.js. Returns
+//   { scale, width, span, h, items: [{ g, x, w }], groups: [[i, j], ...] }
+// with x from 0; groups are the runs of digit cells (DAY/HOUR/MINUTE/SECOND).
+export function layoutBoard(glyphs, board, maxW) {
+  let res = null
+  for (let i = 0; i < board.scales.length; i++) {
+    const k = board.scales[i]
+    const m = board[k]
+    let x = 0
+    const items = []
+    const groups = []
+    let start = -1
+    glyphs.forEach((g, j) => {
+      const w = glyphWidth(g, m)
+      items.push({ g: g, x: x, w: w })
+      x += w + (j < glyphs.length - 1 ? m.gap : 0)
+      const digit = g !== 'colon' && !isSign(g)
+      if (digit && start < 0) start = j
+      if (!digit && start >= 0) {
+        groups.push([start, j - 1])
+        start = -1
+      }
+    })
+    if (start >= 0) groups.push([start, glyphs.length - 1])
+    res = { scale: k, width: x, span: x + m.lean, h: m.h, items: items, groups: groups }
+    if (res.span <= maxW) return res
+  }
+  return res // smallest scale, even if it overflows
+}
+
+export const LABELS_3 = ['HOUR', 'MINUTE', 'SECOND']
+export const LABELS_4 = ['DAY', 'HOUR', 'MINUTE', 'SECOND']
+
+// Loading: a dark board (sign dark too) with one lit bar walking across
+// the digits, so it's clearly busy.
+export function loadingGlyphs(step) {
+  const out = ['nosign', 'blank', 'blank', 'colon', 'blank', 'blank', 'colon', 'blank', 'blank']
+  const cells = [1, 2, 4, 5, 7, 8]
+  out[cells[step % cells.length]] = 'dash'
+  return out
+}
+
+// What the real clock showed with no countdown running: digits dark, the
+// minus bar and colons lit.
+export const IDLE_GLYPHS = ['minus', 'blank', 'blank', 'colon', 'blank', 'blank', 'colon', 'blank', 'blank']
