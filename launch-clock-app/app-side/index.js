@@ -130,6 +130,16 @@ AppSideService(
       // phone's (NTP-synced) clock over a short round trip.
       if (req.method === 'PING') res(null, { now: Date.now() })
       else if (req.method === 'LAUNCHES') getLaunches(req.params, res)
+      // CACHED: the last good response, instantly, so the watch has a clock
+      // up while LAUNCHES does its slow fetches
+      else if (req.method === 'CACHED') {
+        const last = load('last')
+        if (last && last.launches) {
+          const sel = load('sel')
+          last.sel = typeof sel === 'number' ? sel : last.sel
+          res(null, last)
+        } else res(null, { empty: true })
+      }
     },
 
     onRun() {},

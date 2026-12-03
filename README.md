@@ -81,6 +81,10 @@ two after that. T-clock goes amber in the last minute and green from T-0.
   with the closest NET within 6 h, same rocket preferred. LL2 allows about
   15 anonymous calls an hour, so timelines are cached 30 min. LL2 has
   timelines for SpaceX launches; most others show "no milestones".
+- **Startup**: the phone hands over its saved copy straight away, so the
+  clock is up within a second while the ~10 s refresh runs. On a very
+  first launch (nothing saved yet) the big type reads "Loading launches"
+  with a seconds counter; if that fails it says so and offers a retry.
 - **Picking**: tap the mission name. "Auto" follows the next launch and
   holds it for an hour after T-0; a manual pick sticks until that launch is
   6 h gone. Space Coast launches have an amber line in the picker.

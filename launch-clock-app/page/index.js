@@ -74,6 +74,8 @@ Page(
       this.forceScreen = false
       this.timer = null
       this.status = this.lc ? 'cached' : 'loading…'
+      this.startedAt = Date.now()
+      this.lastError = null
     },
 
     build() {
@@ -125,8 +127,10 @@ Page(
       this.wName.addEventListener(hmUI.event.CLICK_UP, pick)
       this.wSub.addEventListener(hmUI.event.CLICK_UP, pick)
       // tap the big clock to pin the screen on (again to go back to auto)
+      // (with no data yet, the same tap retries the fetch instead)
       this.wBig.addEventListener(hmUI.event.CLICK_UP, () => {
-        this.forceScreen = !this.forceScreen
+        if (this.lc) this.forceScreen = !this.forceScreen
+        else this.nextFetch = 0
         this.tick(true)
       })
       // tap the status line to refresh now
@@ -135,6 +139,24 @@ Page(
         this.tick(true)
       })
 
+      // The phone keeps the last good response; ask for it first (one quick
+      // Bluetooth round trip) so the clock is up while the slow refresh runs.
+      if (!this.lc) {
+        this.fetching = true
+        this.request({ method: 'CACHED' })
+          .then((d) => {
+            if (!this.lc && d && d.launches) {
+              this.lc = d
+              if (this.selId === null && typeof d.sel === 'number') this.selId = d.sel
+              this.status = 'cached ' + fmtClock(new Date(d.now)).slice(0, 5) + ' · refreshing…'
+            }
+          })
+          .catch(() => {})
+          .then(() => {
+            this.fetching = false
+            this.tick(true)
+          })
+      }
       this.tick(true)
     },
 
@@ -176,10 +198,14 @@ Page(
       const l = resolveSelection(launches, this.selId, now)
       this.current = l
 
+      if (!this.lc) {
+        this.renderLoading(now)
+        return
+      }
       if (!l) {
         this.wName.setProperty(hmUI.prop.TEXT, launches.length ? 'no launch selected' : 'no launches')
         this.wSub.setProperty(hmUI.prop.TEXT, 'tap to pick')
-        this.wBig.setProperty(hmUI.prop.TEXT, 'T-:--:--')
+        this.wBig.setProperty(hmUI.prop.MORE, { text: 'T-:--:--', text_size: 56 })
         this.wBig.setProperty(hmUI.prop.COLOR, C_FAINT)
         this.wNet.setProperty(hmUI.prop.TEXT, '')
         this.renderRows(null, 0)
@@ -210,6 +236,27 @@ Page(
         this.nextFetch = 0
       }
       this.setScreen(this.forceScreen || Math.abs(diff) < SCREEN_ON_WINDOW)
+      this.renderStatus()
+    },
+
+    // No data at all yet: say so in the big type, not just the status line.
+    renderLoading(now) {
+      const secs = Math.max(0, Math.floor((now - this.startedAt) / 1000))
+      if (this.lastError && !this.fetching) {
+        this.wName.setProperty(hmUI.prop.TEXT, 'No launch data')
+        this.wSub.setProperty(hmUI.prop.TEXT, this.lastError)
+        this.wBig.setProperty(hmUI.prop.MORE, { text: 'retry', text_size: 56 })
+        this.wBig.setProperty(hmUI.prop.COLOR, C_AMBER)
+        this.wNet.setProperty(hmUI.prop.TEXT, 'tap to try again · is the phone near?')
+      } else {
+        this.wName.setProperty(hmUI.prop.TEXT, 'Loading launches')
+        this.wSub.setProperty(hmUI.prop.TEXT, 'Next Spaceflight via your phone')
+        this.wBig.setProperty(hmUI.prop.MORE, { text: ['·', '· ·', '· · ·'][secs % 3], text_size: 56 })
+        this.wBig.setProperty(hmUI.prop.COLOR, C_ACCENT)
+        this.wNet.setProperty(hmUI.prop.TEXT, secs + ' s · usually about 10 s')
+      }
+      this.renderRows(null, 0)
+      this.setScreen(this.forceScreen)
       this.renderStatus()
     },
 
@@ -276,12 +323,14 @@ Page(
           this.fetching = false
           const now = this.clockNow()
           if (!d || d.error || !d.launches) {
-            this.status = 'error: ' + ((d && d.error) || 'no data') + ' · tap'
+            this.lastError = (d && d.error) || 'no data'
+            this.status = 'error: ' + this.lastError + ' · tap'
             this.nextFetch = now + 60000
             return
           }
           // keep a timeline we already had if this response lacks one
           if (!d.tl && this.lc && this.lc.tl) d.tl = this.lc.tl
+          this.lastError = null
           d.at = now
           if (this.selId === null && typeof d.sel === 'number') {
             this.selId = d.sel // the phone remembers the pick across launches
@@ -298,6 +347,7 @@ Page(
         })
         .catch(() => {
           this.fetching = false
+          this.lastError = 'phone unreachable'
           this.status = 'phone unreachable · tap'
           this.nextFetch = this.clockNow() + 60000
         })

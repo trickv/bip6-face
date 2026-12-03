@@ -53,11 +53,13 @@ const until = async (fn, ms = 60000) => {
 
 // --- clock page
 await import('../page/index.js')
+const captured_index = captured
 const page = instance(captured)
 const start = ui.widgets.length
 page.onInit()
 page.build()
-await until(() => !page.fetching && page.lc)
+dump('first launch ever, waiting on the phone', start)
+await until(() => !page.fetching && page.lc && page.lc.at)
 dump('first load (auto) · now', start)
 
 const want = +process.argv[2] || 0
@@ -79,6 +81,17 @@ if (fl) {
 }
 page.onDestroy()
 shift = 0
+
+// second app launch: watch memory empty, phone has a cached copy → the
+// clock should be up after the quick CACHED round trip, before LAUNCHES
+app._options.globalData = {}
+const again = instance(captured_index)
+const s2 = ui.widgets.length
+again.onInit()
+again.build()
+await until(() => again.lc)
+dump('second launch, from the phone cache', s2)
+again.onDestroy()
 
 // --- picker
 const before = ui.widgets.length
