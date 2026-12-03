@@ -29,27 +29,5 @@ export const BOARD = {
     "lean": 9,
     "imgW": 53,
     "imgH": 64
-  },
-  "labels": {
-    "L": {
-      "prefix": "Lab",
-      "h": 13,
-      "w": {
-        "HOUR": 53,
-        "MINUTE": 71,
-        "SECOND": 78,
-        "DAY": 40
-      }
-    },
-    "S": {
-      "prefix": "LabS",
-      "h": 11,
-      "w": {
-        "HOUR": 42,
-        "MINUTE": 56,
-        "SECOND": 62,
-        "DAY": 32
-      }
-    }
   }
 }

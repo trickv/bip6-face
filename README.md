@@ -75,9 +75,10 @@ amber), and the two after that.
   (1969-2014), from NASA photos: italic seven-segment digits of round
   bulbs (8 per segment, open corners, ~9.5° lean), a 9-bulb sign window
   (`-` lights its 5-bulb bar while counting down, `+` all 9 after T-0; no
-  "T"), two-bulb colons near the top and bottom, a window per digit, and a
-  blue cap and band with HOUR / MINUTE / SECOND. Hours are zero-padded and
-  run to 99; further out a DAY group is added at a smaller size. With no
+  "T"), two-bulb colons near the top and bottom, and a window per digit. The
+  real clock's blue cap and HOUR / MINUTE / SECOND band are left out as
+  too busy on a 1-inch-tall screen. Hours are zero-padded and run to 99;
+  further out a days group is added in front at a smaller size. With no
   launch selected it shows the real clock's idle face (digits dark, minus
   lit); while loading, one bar walks across a dark board. The board is
   always amber, as the bulbs were; a failed launch turns the NET line red.

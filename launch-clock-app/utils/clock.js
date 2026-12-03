@@ -186,9 +186,6 @@ export function layoutBoard(glyphs, board, maxW) {
   return res // smallest scale, even if it overflows
 }
 
-export const LABELS_3 = ['HOUR', 'MINUTE', 'SECOND']
-export const LABELS_4 = ['DAY', 'HOUR', 'MINUTE', 'SECOND']
-
 // Loading: a dark board (sign dark too) with one lit bar walking across
 // the digits, so it's clearly busy.
 export function loadingGlyphs(step) {

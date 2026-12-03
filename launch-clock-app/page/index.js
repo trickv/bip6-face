@@ -8,8 +8,6 @@ import {
   BOARD_SLOTS,
   boardGlyphs,
   IDLE_GLYPHS,
-  LABELS_3,
-  LABELS_4,
   fmtClock,
   fmtIn,
   fmtNet,
@@ -38,12 +36,8 @@ const STATUS = { 0: 'TBD', 1: 'TBC', 2: 'Go', 5: 'In flight', 6: 'Success', 7: '
 // per glyph slot, between a blue cap and a blue band carrying HOUR /
 // MINUTE / SECOND, like the KSC press-site clock. BOARD_TOP is the top of
 // the large-scale bulb grid.
-const BOARD_TOP = 106
+const BOARD_TOP = 108
 const BOARD_MAXW = 376
-const C_BLUE = 0x134e8a // the clock's blue trim
-const CAP_GAP = 8 // the cap sits just above the windows, at either scale
-const BAND_Y = BOARD_TOP + BOARD.L.h + 5
-const BAND_H = 16
 
 const ROWS = 4
 const ROW_Y = 250
@@ -126,21 +120,6 @@ Page(
       this.wClock = text({ y: 4, h: 40, text_size: 34, color: 0xcfd6e0 })
       this.wName = text({ y: 44, h: 30, text_size: 26, color: C_ACCENT, text_style: hmUI.text_style.ELLIPSIS })
       this.wSub = text({ y: 74, h: 22, text_size: 19, color: C_DIM, text_style: hmUI.text_style.ELLIPSIS })
-      // the clock housing: blue cap above the black face, blue label band below
-      this.capY = BOARD_TOP - CAP_GAP
-      this.wCap = hmUI.createWidget(hmUI.widget.FILL_RECT, { x: 4, y: this.capY, w: W - 8, h: 4, color: C_BLUE })
-      hmUI.createWidget(hmUI.widget.FILL_RECT, { x: 4, y: BAND_Y, w: W - 8, h: BAND_H, color: C_BLUE })
-      // IMGs get an explicit box big enough for any sprite they will show,
-      // in case the firmware keeps the box of the image they were made with
-      const labW = Math.max.apply(null, Object.keys(BOARD.labels.L.w).map((k) => BOARD.labels.L.w[k]))
-      this.labels = []
-      for (let i = 0; i < LABELS_4.length; i++) {
-        const img = hmUI.createWidget(hmUI.widget.IMG, {
-          x: 0, y: BAND_Y, w: labW, h: BOARD.labels.L.h, src: BOARD.prefix + 'Lab_HOUR.png'
-        })
-        img.setProperty(hmUI.prop.VISIBLE, false)
-        this.labels.push({ w: img, src: '', x: -1, y: -1, vis: false })
-      }
       // text stand-in for the board, used only for the "retry" error state
       this.wBig = text({ x: 0, w: W, y: BOARD_TOP - 4, h: BOARD.L.h + 8, text_size: 56, color: C_AMBER })
       this.slots = []
@@ -151,7 +130,7 @@ Page(
         img.setProperty(hmUI.prop.VISIBLE, false)
         this.slots.push({ w: img, src: '', x: -1, y: -1, vis: false })
       }
-      this.wNet = text({ y: BAND_Y + BAND_H + 2, h: 24, text_size: 19, color: C_DIM })
+      this.wNet = text({ y: BOARD_TOP + BOARD.L.h + 6, h: 24, text_size: 19, color: C_DIM })
       hmUI.createWidget(hmUI.widget.FILL_RECT, { x: MARGIN, y: ROW_Y - 6, w: W - 2 * MARGIN, h: 2, color: C_LINE })
       this.wRows = []
       for (let i = 0; i < ROWS; i++) {
@@ -302,47 +281,20 @@ Page(
       this.wBig.setProperty(hmUI.prop.TEXT, '')
       const lay = layoutBoard(glyphs, BOARD, BOARD_MAXW)
       const m = BOARD[lay.scale]
-      // centre the span including the italic lean; small boards sit on the
-      // same baseline as the large one, just above the band
+      // centre the span including the italic lean; the small (days) board is
+      // centred vertically in the large board's space
       const x0 = Math.floor((W - lay.span) / 2)
-      const y = BOARD_TOP + BOARD.L.h - lay.h
+      const y = BOARD_TOP + Math.floor((BOARD.L.h - lay.h) / 2)
       let n = 0
       lay.items.forEach((it) => {
         if (n >= this.slots.length) return
         this.setSlot(this.slots[n++], BOARD.prefix + lay.scale + '_' + it.g + '.png', x0 + it.x - m.margin, y - m.margin)
       })
       for (; n < this.slots.length; n++) this.setSlot(this.slots[n], null)
-      // the cap rides just above the windows (the small board sits lower)
-      const capY = y - CAP_GAP
-      if (capY !== this.capY) {
-        this.wCap.setProperty(hmUI.prop.MORE, { x: 4, y: capY, w: W - 8, h: 4 })
-        this.capY = capY
-      }
-      // HOUR / MINUTE / SECOND (and DAY) centred under each digit group, at
-      // the cells' unleaned bottom edge where the band is; one label set
-      // per scale so the small board's words don't run together
-      const words = lay.groups.length === 4 ? LABELS_4 : LABELS_3
-      const ls = BOARD.labels[lay.scale]
-      const lh = ls.h
-      for (let i = 0; i < this.labels.length; i++) {
-        const grp = lay.groups[i]
-        const word = grp && words[i]
-        if (!word) {
-          this.setSlot(this.labels[i], null)
-          continue
-        }
-        const a = lay.items[grp[0]]
-        const b = lay.items[grp[1]]
-        const cx = x0 + (a.x + b.x + b.w) / 2
-        const lw = ls.w[word]
-        this.setSlot(this.labels[i], BOARD.prefix + ls.prefix + '_' + word + '.png',
-          Math.round(cx - lw / 2), BAND_Y + Math.floor((BAND_H - lh) / 2))
-      }
     },
 
     hideBoard() {
       this.slots.forEach((sl) => this.setSlot(sl, null))
-      this.labels.forEach((sl) => this.setSlot(sl, null))
     },
 
     setSlot(sl, src, x, y) {
