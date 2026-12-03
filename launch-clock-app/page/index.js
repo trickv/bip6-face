@@ -2,15 +2,7 @@
 // milestone timeline. Tap the mission name to pick another launch; tap the
 // big clock to keep the screen on.
 import * as hmUI from '@zos/ui'
-import { replace } from '@zos/router'
-import { LocalStorage } from '@zos/storage'
-import {
-  setPageBrightTime,
-  resetPageBrightTime,
-  pauseDropWristScreenOff,
-  resetDropWristScreenOff,
-  setWakeUpRelaunch
-} from '@zos/display'
+import { dcall, errText, go, showError, storage } from '../shared/device'
 import { BasePage } from '@zeppos/zml/base-page'
 import {
   fmtClock,
@@ -42,8 +34,6 @@ const ROW_H = 36
 const SCREEN_ON_WINDOW = 15 * 60000 // auto keep-awake either side of T-0
 const CLOCK_TRUST_MS = 1000 // apply the phone clock offset beyond this
 
-const storage = new LocalStorage()
-
 function loadJson(key) {
   try {
     const s = storage.getItem(key, '')
@@ -67,6 +57,14 @@ function refreshDelay(diffMs) {
 Page(
   BasePage({
     onInit() {
+      try {
+        this.init()
+      } catch (e) {
+        this.initErr = e
+      }
+    },
+
+    init() {
       this.lc = loadJson('data') // { launches, tl, at }
       this.selId = storage.getItem('sel', 0) || 0
       this.offset = 0 // phone clock minus watch clock, when trusted
@@ -80,10 +78,20 @@ Page(
 
     build() {
       try {
+        if (this.initErr) throw this.initErr
+        this.buildUi()
+      } catch (e) {
+        this.dead = true
+        showError('build', e)
+      }
+    },
+
+    buildUi() {
+      try {
         hmUI.setStatusBarVisible(false)
       } catch (e) {}
       try {
-        setWakeUpRelaunch({ relaunch: true }) // screen-off returns here, not to the face
+        dcall('setWakeUpRelaunch', { relaunch: true }) // screen-off returns here, not to the face
       } catch (e) {}
 
       const text = (o) =>
@@ -113,7 +121,7 @@ Page(
       this.wStatus = text({ x: 40, w: W - 80, y: 402, h: 28, text_size: 18, color: C_FAINT })
 
       // tap the mission name to choose a launch
-      const pick = () => replace({ url: 'page/pick' })
+      const pick = () => go('page/pick')
       this.wName.addEventListener(hmUI.event.CLICK_UP, pick)
       this.wSub.addEventListener(hmUI.event.CLICK_UP, pick)
       // tap the big clock to pin the screen on (again to go back to auto)
@@ -146,9 +154,19 @@ Page(
         clearTimeout(this.timer)
         this.timer = null
       }
-      const now = this.clockNow()
-      this.render(now)
-      if (!this.fetching && now >= this.nextFetch) this.refresh()
+      if (this.dead) return
+      try {
+        const now = this.clockNow()
+        this.render(now)
+        if (!this.fetching && now >= this.nextFetch) this.refresh()
+      } catch (e) {
+        // keep ticking, but put the error where it can be read
+        this.status = errText('tick', e).replace(/\n/g, ' ')
+        try {
+          this.wStatus.setProperty(hmUI.prop.TEXT, this.status)
+          this.wStatus.setProperty(hmUI.prop.COLOR, 0xff5050)
+        } catch (e2) {}
+      }
       this.schedule()
     },
 
@@ -227,11 +245,11 @@ Page(
       this.screenOn = on
       try {
         if (on) {
-          setPageBrightTime({ brightTime: 2 * 3600000 })
-          pauseDropWristScreenOff({ duration: 0 })
+          dcall('setPageBrightTime', { brightTime: 2 * 3600000 })
+          dcall('pauseDropWristScreenOff', { duration: 0 })
         } else {
-          resetPageBrightTime()
-          resetDropWristScreenOff()
+          dcall('resetPageBrightTime')
+          dcall('resetDropWristScreenOff')
         }
       } catch (e) {}
     },

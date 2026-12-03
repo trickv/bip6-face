@@ -1,8 +1,7 @@
 // Launch picker: "Auto" (follow the next launch) plus the upcoming launches
 // from the last fetch. Space Coast launches get an amber second line.
 import * as hmUI from '@zos/ui'
-import { replace } from '@zos/router'
-import { LocalStorage } from '@zos/storage'
+import { go, showError, storage } from '../shared/device'
 import { fmtNet, resolveSelection } from '../shared/clock'
 
 const W = 390
@@ -17,10 +16,16 @@ const C_AMBER = 0xffb340
 const C_CARD = 0x14171d
 const C_CARD_SEL = 0x1d2a3a
 
-const storage = new LocalStorage()
-
 Page({
   build() {
+    try {
+      this.buildUi()
+    } catch (e) {
+      showError('picker', e)
+    }
+  },
+
+  buildUi() {
     try {
       hmUI.setStatusBarVisible(false)
     } catch (e) {}
@@ -45,7 +50,7 @@ Page({
     const choose = (id) => () => {
       if (id) storage.setItem('sel', id)
       else storage.removeItem('sel')
-      replace({ url: 'page/index' })
+      go('page/index')
     }
 
     rows.forEach((r, i) => {
