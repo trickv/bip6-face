@@ -98,7 +98,13 @@ amber), and the two after that.
   15 anonymous calls an hour, so timelines are cached 30 min. LL2 has
   timelines for SpaceX launches; most others show "no milestones".
 - **Startup**: the phone hands over its saved copy straight away, so the
-  clock is up within a second while the ~10 s refresh runs. On a very
+  clock is up within a second while the refresh runs. The refresh fetches
+  only the schedule (rocket and pad names are saved on the phone for a
+  week); milestones follow in a separate request, so the countdown never
+  waits on Launch Library 2. Every phone download gives up after 20 s.
+  While loading, the NET line names the current step; after the first
+  load the status line says how long it took and how much was the
+  phone's downloads, e.g. `took 9 s (phone 7)`. On a very
   first launch (nothing saved yet) the big type reads "Loading launches"
   with a seconds counter; if that fails it says so and offers a retry.
 - **Picking**: tap the mission name. "Auto" follows the next launch and

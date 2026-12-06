@@ -87,6 +87,10 @@ Page(
       this.status = this.lc ? 'cached' : 'loading…'
       this.startedAt = Date.now()
       this.lastError = null
+      this.stage = 'asking your phone'
+      this.cachedNote = '' // how the saved-copy request went, for the first-load note
+      this.firstLoadDone = false
+      this.tlFetching = false
     },
 
     build() {
@@ -165,15 +169,21 @@ Page(
       // Bluetooth round trip) so the clock is up while the slow refresh runs.
       if (!this.lc) {
         this.fetching = true
-        this.request({ method: 'CACHED' })
+        this.stage = 'asking phone for its saved copy'
+        // short timeout: a lost reply here must not hold up the real fetch
+        this.request({ method: 'CACHED' }, { timeout: 5000 })
           .then((d) => {
             if (!this.lc && d && d.launches) {
               this.lc = d
               if (this.selId === null && typeof d.sel === 'number') this.selId = d.sel
               this.status = 'cached ' + fmtClock(new Date(d.now)).slice(0, 5) + ' · refreshing…'
+            } else {
+              this.cachedNote = 'no saved copy'
             }
           })
-          .catch(() => {})
+          .catch(() => {
+            this.cachedNote = 'saved copy timed out'
+          })
           .then(() => {
             this.fetching = false
             this.tick(true)
@@ -248,8 +258,8 @@ Page(
       const tl = this.lc.tl && this.lc.tl.i === l.i ? this.lc.tl.items : null
       this.renderRows(tl, diff)
       if ((!this.lc.tl || this.lc.tl.i !== l.i) && this.tlAskedFor !== l.i && !this.fetching) {
-        this.tlAskedFor = l.i // selection moved on; fetch its timeline once
-        this.nextFetch = 0
+        this.tlAskedFor = l.i // no milestones for this launch yet: ask once
+        this.fetchTimeline(l)
       }
       this.setScreen(this.forceScreen || Math.abs(diff) < SCREEN_ON_WINDOW)
       this.renderStatus()
@@ -268,7 +278,7 @@ Page(
         this.wName.setProperty(hmUI.prop.TEXT, 'Loading launches')
         this.wSub.setProperty(hmUI.prop.TEXT, 'Next Spaceflight via your phone')
         this.showBoard(loadingGlyphs(secs)) // one lit bar walking across a dark board
-        this.wNet.setProperty(hmUI.prop.TEXT, secs + ' s · usually about 10 s')
+        this.wNet.setProperty(hmUI.prop.TEXT, this.stage + ' · ' + secs + ' s')
       }
       this.renderRows(null, 0)
       this.setScreen(this.forceScreen)
@@ -365,7 +375,7 @@ Page(
     // correct only when the gap is clearly bigger than the BLE latency.
     syncClock() {
       const t0 = Date.now()
-      return this.request({ method: 'PING' }).then((r) => {
+      return this.request({ method: 'PING' }, { timeout: 4000 }).then((r) => {
         const t1 = Date.now()
         if (!r || !r.now || t1 - t0 > 2000) return
         const off = r.now - (t0 + t1) / 2
@@ -377,8 +387,12 @@ Page(
       this.fetching = true
       this.status = 'refreshing…'
       this.renderStatus()
+      this.stage = 'checking the clock against your phone'
       this.syncClock()
-        .then(() => this.request({ method: 'LAUNCHES', params: { sel: this.selId } }))
+        .then(() => {
+          this.stage = 'phone downloading the schedule'
+          return this.request({ method: 'LAUNCHES', params: { sel: this.selId } }, { timeout: 45000 })
+        })
         .then((d) => {
           this.fetching = false
           const now = this.clockNow()
@@ -401,6 +415,15 @@ Page(
             storage.setItem('data', JSON.stringify(d))
           } catch (e) {}
           this.status = (d.stale ? 'phone offline, cached' : 'updated') + ' ' + fmtClock(new Date(now)).slice(0, 5)
+          if (!this.firstLoadDone) {
+            // say once how long the first load took, and how much of it was
+            // the phone's downloads, so a slow start can be pinned down
+            this.firstLoadDone = true
+            const total = Math.round((Date.now() - this.startedAt) / 1000)
+            this.status += ' · took ' + total + ' s' +
+              (typeof d.ms === 'number' ? ' (phone ' + Math.round(d.ms / 1000) + ')' : '') +
+              (this.cachedNote ? ' · ' + this.cachedNote : '')
+          }
           const l = resolveSelection(d.launches, this.selId, now)
           this.nextFetch = now + (l ? refreshDelay(now - l.t) : 1800000)
           this.tick(true)
@@ -410,6 +433,23 @@ Page(
           this.lastError = 'phone unreachable'
           this.status = 'phone unreachable · tap'
           this.nextFetch = this.clockNow() + 60000
+        })
+    },
+
+    // Milestones come separately so the countdown never waits for LL2.
+    fetchTimeline(l) {
+      if (this.tlFetching) return
+      this.tlFetching = true
+      this.request({ method: 'TIMELINE', params: { i: l.i, t: l.t, v: l.v } }, { timeout: 30000 })
+        .then((r) => {
+          if (r && !r.error && r.i && this.lc) {
+            this.lc.tl = r
+            this.tick(true)
+          }
+        })
+        .catch(() => {})
+        .then(() => {
+          this.tlFetching = false
         })
     },
 

@@ -95,6 +95,9 @@ page.build()
 dump('first launch ever, waiting on the phone', start)
 await until(() => !page.fetching && page.lc && page.lc.at)
 dump('first load (auto) · now', start)
+await until(() => page.lc.tl && !page.tlFetching)
+page.tick(true)
+dump('milestones arrive separately (TIMELINE)', start)
 
 const want = +process.argv[2] || 0
 const { storage: ls } = await import('../utils/device.js')
