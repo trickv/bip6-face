@@ -119,15 +119,14 @@ if (fl) {
 page.onDestroy()
 shift = 0
 
-// second app launch: watch memory empty, phone has a cached copy → the
-// clock should be up after the quick CACHED round trip, before LAUNCHES
+// second app launch: watch memory empty; the phone remembers the pick
 app._options.globalData = {}
 const again = instance(captured_index)
 const s2 = ui.widgets.length
 again.onInit()
 again.build()
 await until(() => again.lc)
-dump('second launch, from the phone cache', s2)
+dump('second launch', s2)
 again.onDestroy()
 
 // --- picker

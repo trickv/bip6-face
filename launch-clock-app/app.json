@@ -5,8 +5,8 @@
     "appName": "Launch Clock",
     "appType": "app",
     "version": {
-      "code": 9,
-      "name": "1.0.9"
+      "code": 10,
+      "name": "1.0.10"
     },
     "icon": "icon.png",
     "vender": "trickv",

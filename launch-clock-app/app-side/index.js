@@ -133,7 +133,7 @@ async function getTimeline(launch, now) {
 }
 
 // The schedule only: the watch shows the countdown as soon as this lands and
-// asks for the milestones with TIMELINE. `ms` is how long the phone took.
+// asks for the milestones with TIMELINE.
 async function getLaunches(params, res) {
   const now = Date.now()
   params = params || {}
@@ -152,7 +152,7 @@ async function getLaunches(params, res) {
     const sel = resolveSelection(launches, selId, now)
     const c = sel && (timelines[sel.i] || load('tl'))
     const tl = c && sel && c.i === sel.i ? { i: c.i, items: c.items, ll2: c.ll2 } : null
-    const out = { now: Date.now(), launches: launches, tl: tl, sel: selId, ms: Date.now() - now }
+    const out = { now: Date.now(), launches: launches, tl: tl, sel: selId }
     save('last', out)
     res(null, out)
   } catch (e) {
@@ -168,7 +168,7 @@ async function getLaunches(params, res) {
 }
 
 // TIMELINE {i, t, v}: milestones for one launch; also folded into the saved
-// last response so the next CACHED start has them.
+// last response, which the phone serves when a later download fails.
 async function getTimelineFor(params, res) {
   const now = Date.now()
   try {
@@ -195,16 +195,6 @@ AppSideService(
       if (req.method === 'PING') res(null, { now: Date.now() })
       else if (req.method === 'LAUNCHES') getLaunches(req.params, res)
       else if (req.method === 'TIMELINE') getTimelineFor(req.params, res)
-      // CACHED: the last good response, instantly, so the watch has a clock
-      // up while LAUNCHES does its slow fetches
-      else if (req.method === 'CACHED') {
-        const last = load('last')
-        if (last && last.launches) {
-          const sel = load('sel')
-          last.sel = typeof sel === 'number' ? sel : last.sel
-          res(null, last)
-        } else res(null, { empty: true })
-      }
     },
 
     onRun() {},

@@ -88,8 +88,6 @@ Page(
       this.startedAt = Date.now()
       this.lastError = null
       this.stage = 'asking your phone'
-      this.cachedNote = '' // how the saved-copy request went, for the first-load note
-      this.firstLoadDone = false
       this.tlFetching = false
     },
 
@@ -165,30 +163,6 @@ Page(
         this.tick(true)
       })
 
-      // The phone keeps the last good response; ask for it first (one quick
-      // Bluetooth round trip) so the clock is up while the slow refresh runs.
-      if (!this.lc) {
-        this.fetching = true
-        this.stage = 'asking phone for its saved copy'
-        // short timeout: a lost reply here must not hold up the real fetch
-        this.request({ method: 'CACHED' }, { timeout: 5000 })
-          .then((d) => {
-            if (!this.lc && d && d.launches) {
-              this.lc = d
-              if (this.selId === null && typeof d.sel === 'number') this.selId = d.sel
-              this.status = 'cached ' + fmtClock(new Date(d.now)).slice(0, 5) + ' · refreshing…'
-            } else {
-              this.cachedNote = 'no saved copy'
-            }
-          })
-          .catch(() => {
-            this.cachedNote = 'saved copy timed out'
-          })
-          .then(() => {
-            this.fetching = false
-            this.tick(true)
-          })
-      }
       this.tick(true)
     },
 
@@ -415,15 +389,6 @@ Page(
             storage.setItem('data', JSON.stringify(d))
           } catch (e) {}
           this.status = (d.stale ? 'phone offline, cached' : 'updated') + ' ' + fmtClock(new Date(now)).slice(0, 5)
-          if (!this.firstLoadDone) {
-            // say once how long the first load took, and how much of it was
-            // the phone's downloads, so a slow start can be pinned down
-            this.firstLoadDone = true
-            const total = Math.round((Date.now() - this.startedAt) / 1000)
-            this.status += ' · took ' + total + ' s' +
-              (typeof d.ms === 'number' ? ' (phone ' + Math.round(d.ms / 1000) + ')' : '') +
-              (this.cachedNote ? ' · ' + this.cachedNote : '')
-          }
           const l = resolveSelection(d.launches, this.selId, now)
           this.nextFetch = now + (l ? refreshDelay(now - l.t) : 1800000)
           this.tick(true)
