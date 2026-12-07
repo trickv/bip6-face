@@ -17,6 +17,10 @@ day of week:
   the hm* globals — verified on-device, see branch `probe-api2`. The real
   googly eyes live in the `xeyes-app/` Mini Program instead.)
 - **Sunday: cowsay** — the cow says the time, seconds included.
+- **Night (19:00–07:00)**: Saturday and Monday switch to darker versions,
+  picked when the face wakes. xeyes gets black eyes with dim grey pupils
+  and dimmed digits; Monday becomes "v9n after hours", a dark navy page
+  with a starfield and crescent in the ribbon and steel-blue digits.
 
 ## Layout
 

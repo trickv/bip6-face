@@ -328,6 +328,58 @@ def make_bg_sun():
     return bg, time3_x, sec2_x, sec2_y
 
 
+# ---- night versions (19:00-07:00) of Saturday and Monday --------------------
+# index.js swaps these in at night; same sizes, so all layout is shared.
+NIGHT_DIM = 0.45
+
+
+def make_fonts_night():
+    """Dimmed copies of the pixel digits the Saturday face uses."""
+    for sub in ("time_n", "date_n", "week_n", "steps_n", "batt_n", "secs_n"):
+        os.makedirs(os.path.join(OUT, sub), exist_ok=True)
+    w, r, g = dim(WHITE, NIGHT_DIM), dim(RED, NIGHT_DIM + 0.1), dim(GREEN, NIGHT_DIM + 0.1)
+    for i in range(10):
+        pixel_text(str(i), 5, w, os.path.join(OUT, "time_n", f"{i}.png"))
+        pixel_text(str(i), 1, dim(WHITE, 0.6), os.path.join(OUT, "secs_n", f"{i}.png"))
+        pixel_text(str(i), 2, w, os.path.join(OUT, "date_n", f"{i}.png"))
+        pixel_text(str(i), 2, r, os.path.join(OUT, "steps_n", f"{i}.png"))
+        pixel_text(str(i), 2, g, os.path.join(OUT, "batt_n", f"{i}.png"))
+    pixel_text(":", 5, w, os.path.join(OUT, "time_n", "colon.png"), crop_w=True)
+    pixel_text("/", 2, w, os.path.join(OUT, "date_n", "slash.png"))
+    pixel_text("%", 2, g, os.path.join(OUT, "batt_n", "percent.png"))
+    for i, name in enumerate(WEEKDAYS):
+        pixel_text(name, 2, w, os.path.join(OUT, "week_n", f"{i}.png"))
+
+
+def make_bg_sat_night():
+    """xeyes after dark: black eyes inside a dim rim."""
+    bg = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    layer = Image.new("RGBA", (W * SS, H * SS), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    for cx, cy in (EYE_L, EYE_R):
+        d.ellipse([(cx - EYE_RX - 5) * SS, (cy - EYE_RY - 5) * SS,
+                   (cx + EYE_RX + 5) * SS, (cy + EYE_RY + 5) * SS],
+                  fill=(52, 52, 58, 255))
+        d.ellipse([(cx - EYE_RX) * SS, (cy - EYE_RY) * SS,
+                   (cx + EYE_RX) * SS, (cy + EYE_RY) * SS],
+                  fill=(9, 9, 12, 255))
+    bg.alpha_composite(layer.resize((W, H), Image.LANCZOS))
+    bg.convert("RGB").save(os.path.join(OUT, "bg_sat_n.png"))
+    return bg
+
+
+def make_pupil_dot_night():
+    """Dim grey pupil for the black eyes (same size as pupil_dot.png)."""
+    pad = 2
+    w = 2 * (PUPIL_R + pad)
+    layer = Image.new("RGBA", (w * SS, w * SS), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    c = (PUPIL_R + pad) * SS
+    d.ellipse([c - PUPIL_R * SS, c - PUPIL_R * SS,
+               c + PUPIL_R * SS, c + PUPIL_R * SS], fill=(58, 58, 66, 255))
+    layer.resize((w, w), Image.LANCZOS).save(os.path.join(OUT, "pupil_dot_n.png"))
+
+
 def paste_on(img, path, x, y):
     g = Image.open(os.path.join(OUT, path)).convert("RGBA")
     img.alpha_composite(g, (x, y))
@@ -495,29 +547,99 @@ def make_bg_mon(f):
     return bg, c
 
 
-def make_preview_mon(bg, f, c):
+# Monday night: "v9n after hours". Deep navy page, a dim starfield and a
+# crescent in the dark ribbon, steel-blue digits, faint chip outlines.
+VN_PAGE = (5, 9, 16)
+VN_INK = (128, 148, 170)
+VN_GRAY = (72, 84, 98)
+VN_BORDER = (34, 42, 54)
+
+
+def make_fonts_v9n_night():
+    for sub in ("time_vn", "date_vn", "week_vn", "num_vn"):
+        os.makedirs(os.path.join(OUT, sub), exist_ok=True)
+    tw = int(round(ImageFont.truetype(V9N_SANS_BOLD, 86).getlength("0"))) + 2
+    dw = int(round(ImageFont.truetype(V9N_SANS, 30).getlength("0"))) + 2
+    nw = int(round(ImageFont.truetype(V9N_SANS_BOLD, 38).getlength("0"))) + 2
+    for i in range(10):
+        _sans_img(str(i), 86, VN_INK, fixed_w=tw).save(os.path.join(OUT, "time_vn", f"{i}.png"))
+        _sans_img(str(i), 30, VN_GRAY, V9N_SANS, fixed_w=dw).save(os.path.join(OUT, "date_vn", f"{i}.png"))
+        _sans_img(str(i), 38, VN_INK, fixed_w=nw).save(os.path.join(OUT, "num_vn", f"{i}.png"))
+    _sans_img(":", 86, VN_INK).save(os.path.join(OUT, "time_vn", "colon.png"))
+    _sans_img("/", 30, VN_GRAY, V9N_SANS).save(os.path.join(OUT, "date_vn", "slash.png"))
+    _sans_img("%", 38, VN_INK).save(os.path.join(OUT, "num_vn", "percent.png"))
+    wk_w = max(_sans_img(n, 30, VN_GRAY).width for n in WEEKDAYS) + 2
+    for i, n in enumerate(WEEKDAYS):
+        _sans_img(n, 30, VN_GRAY, fixed_w=wk_w).save(os.path.join(OUT, "week_vn", f"{i}.png"))
+
+
+def make_bg_mon_night():
+    import random
+    rnd = random.Random(9)  # same stars every build
+    RIBBON_H = 86
+    bg = Image.new("RGBA", (W, H), VN_PAGE + (255,))
+    d = ImageDraw.Draw(bg)
+    for x in range(W):
+        t = x / (W - 1)
+        navy = tuple(int(a + (b - a) * t) for a, b in zip((12, 19, 32), (16, 25, 40)))
+        d.rectangle([x, 0, x, RIBBON_H - 1], fill=navy + (255,))
+        a = 1.0 - 1.2 * t if t <= 0.5 else 0.4 * (1 - (t - 0.5) * 2)
+        rule = tuple(int(n + (c - n) * a) for n, c in zip(navy, (38, 74, 104)))
+        d.rectangle([x, RIBBON_H - 3, x, RIBBON_H - 1], fill=rule + (255,))
+    # stars: dim in the ribbon, dimmer and sparser on the page (kept off the
+    # digit and chip areas)
+    for _ in range(26):
+        x, y = rnd.randrange(70, W - 70), rnd.randrange(8, RIBBON_H - 10)
+        v = rnd.randrange(55, 120)
+        d.point((x, y), fill=(v, v, v + 12, 255))
+    for _ in range(18):
+        x, y = rnd.randrange(40, W - 40), rnd.choice([rnd.randrange(150, 166), rnd.randrange(268, 286)])
+        v = rnd.randrange(30, 60)
+        d.point((x, y), fill=(v, v, v + 10, 255))
+    # crescent moon, right side of the ribbon
+    m = Image.new("RGBA", (40 * SS, 40 * SS), (0, 0, 0, 0))
+    md = ImageDraw.Draw(m)
+    md.ellipse([4 * SS, 4 * SS, 30 * SS, 30 * SS], fill=(150, 150, 128, 255))
+    md.ellipse([11 * SS, 1 * SS, 37 * SS, 27 * SS], fill=(0, 0, 0, 0))
+    bg.alpha_composite(m.resize((40, 40), Image.LANCZOS), (316, 22))
+    wm1 = _sans_img("v9n ", 34, (150, 160, 176))
+    wm2 = _sans_img("after hours", 34, (70, 92, 118), V9N_SANS)
+    x0 = (W - wm1.width - wm2.width) // 2 - 14
+    wm_y = (RIBBON_H - wm1.height) // 2
+    bg.alpha_composite(wm1, (x0, wm_y))
+    bg.alpha_composite(wm2, (x0 + wm1.width, wm_y))
+    for name, box in V9N_CHIPS.items():
+        d.rounded_rectangle(box, radius=14, outline=VN_BORDER + (255,), width=3)
+        lab = _sans_img(name, 21, VN_GRAY, V9N_SANS)
+        cx = (box[0] + box[2]) // 2
+        bg.alpha_composite(lab, (cx - lab.width // 2, box[1] + 10))
+    bg.convert("RGB").save(os.path.join(OUT, "bg_mon_n.png"))
+    return bg
+
+
+def make_preview_mon(bg, f, c, sfx="", out_name="preview_mon.png"):
     img = bg.copy()
     x = c["WEEK_VX"]
-    x += paste_on(img, "week_v/0.png", x, c["DATE_VY"]) + 10
-    for p in ("date_v/1.png", "date_v/1.png", "date_v/slash.png",
-              "date_v/1.png", "date_v/0.png"):
+    x += paste_on(img, "week_v" + sfx + "/0.png", x, c["DATE_VY"]) + 10
+    for p in ("date_v" + sfx + "/1.png", "date_v" + sfx + "/1.png", "date_v" + sfx + "/slash.png",
+              "date_v" + sfx + "/1.png", "date_v" + sfx + "/0.png"):
         x += paste_on(img, p, x, c["DATE_VY"])
     x = c["TIME_VX"]
-    for p in ("time_v/1.png", "time_v/0.png", "time_v/colon.png",
-              "time_v/0.png", "time_v/8.png"):
+    for p in ("time_v" + sfx + "/1.png", "time_v" + sfx + "/0.png", "time_v" + sfx + "/colon.png",
+              "time_v" + sfx + "/0.png", "time_v" + sfx + "/8.png"):
         x += paste_on(img, p, x, c["TIME_VY"])
     x = c["SECV_X"]
-    for p in ("date_v/3.png", "date_v/7.png"):
+    for p in ("date_v" + sfx + "/3.png", "date_v" + sfx + "/7.png"):
         x += paste_on(img, p, x, c["SECV_Y"])
     for name, digits in (("steps", "8476"), ("battery", "73%")):
         box = V9N_CHIPS[name]
-        parts = ["num_v/percent.png" if ch == "%" else f"num_v/{ch}.png"
+        parts = ["num_v" + sfx + "/percent.png" if ch == "%" else "num_v" + sfx + f"/{ch}.png"
                  for ch in digits]
         tot = sum(Image.open(os.path.join(OUT, p)).width for p in parts)
         x = (box[0] + box[2]) // 2 - tot // 2
         for p in parts:
             x += paste_on(img, p, x, V9N_NUM_Y)
-    img.convert("RGB").save(os.path.join(OUT, "preview_mon.png"))
+    img.convert("RGB").save(os.path.join(OUT, out_name))
 
 
 def make_icon():
@@ -602,6 +724,13 @@ if __name__ == "__main__":
     fv = make_fonts_v9n()
     bg_mon, cv = make_bg_mon(fv)
     make_preview_mon(bg_mon, fv, cv)
+
+    # night versions (19:00-07:00)
+    make_fonts_night()
+    make_bg_sat_night()
+    make_pupil_dot_night()
+    make_fonts_v9n_night()
+    make_preview_mon(make_bg_mon_night(), fv, cv, "n", "preview_mon_n.png")
     print("v9n constants:", " ".join(f"{k}={v}" for k, v in cv.items()),
           f"CHIPS={V9N_CHIPS} NUM_Y={V9N_NUM_Y} "
           f"num_h={Image.open(os.path.join(OUT, 'num_v', '0.png')).height}")

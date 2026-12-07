@@ -18,6 +18,8 @@ const digitArray = (dir) => [
   dir + '/9.png'
 ]
 
+// night (19:00-07:00) palettes for Saturday and Monday: suffix 'n' on the
+// pixel-font dirs (time_n, ...) and the v9n dirs (time_vn, ...)
 const timeDigits = digitArray('time')
 const time3Digits = digitArray('time3')
 const dateDigits = digitArray('date')
@@ -27,15 +29,8 @@ const battDigits = digitArray('batt')
 const timeVDigits = digitArray('time_v')
 const dateVDigits = digitArray('date_v')
 const numVDigits = digitArray('num_v')
-const weekVArray = [
-  'week_v/0.png',
-  'week_v/1.png',
-  'week_v/2.png',
-  'week_v/3.png',
-  'week_v/4.png',
-  'week_v/5.png',
-  'week_v/6.png'
-]
+const weekList = (dir) => [0, 1, 2, 3, 4, 5, 6].map((i) => dir + '/' + i + '.png')
+const weekVArray = weekList('week_v')
 
 // lunar day 0..28 (0 = new, ~14 = full), indexed by data_type.MOON's level
 const moonArray = []
@@ -52,7 +47,8 @@ const weekArray = [
   'week/6.png'
 ]
 
-// Three layouts: weekdays = glxgears, Saturday = xeyes, Sunday = cowsay.
+// Layouts: weekdays = glxgears, Saturday = xeyes, Sunday = cowsay, Monday =
+// v9n; Saturday and Monday have night versions (19:00-07:00).
 // The layout is chosen by day of week at build time and re-checked every
 // time the face resumes, so the Monday flip happens on first wake.
 let timeSensor = null
@@ -65,38 +61,49 @@ function cw(type, cfg) {
   return w
 }
 
+// Saturday and Monday are bright faces; from 19:00 to 07:00 they switch to
+// darker night versions ('sat_n', 'mon_n').
+function isNight() {
+  const h = timeSensor.hour
+  return h >= 19 || h < 7
+}
+
 function dayMode() {
   // time sensor week: 1 = Monday .. 7 = Sunday
-  if (timeSensor.week === 1) return 'mon'
-  if (timeSensor.week === 6) return 'sat'
+  if (timeSensor.week === 1) return isNight() ? 'mon_n' : 'mon'
+  if (timeSensor.week === 6) return isNight() ? 'sat_n' : 'sat'
   if (timeSensor.week === 7) return 'sun'
   return 'weekday'
 }
 
 // WEEK MM/DD row — week images 64px wide + 12px gap, digits 24px, slash 24px
-function dateRow(y) {
+function dateRow(y, sfx) {
+  sfx = sfx || ''
+  const wk = sfx ? weekList('week' + sfx) : weekArray
+  const dd = sfx ? digitArray('date' + sfx) : dateDigits
+  const slash = 'date' + sfx + '/slash.png'
   cw(hmUI.widget.IMG_WEEK, {
     x: 97,
     y: y,
-    week_en: weekArray,
-    week_sc: weekArray,
-    week_tc: weekArray
+    week_en: wk,
+    week_sc: wk,
+    week_tc: wk
   })
   cw(hmUI.widget.IMG_DATE, {
     month_startX: 173,
     month_startY: y,
     month_zero: 1,
-    month_en_array: dateDigits,
-    month_sc_array: dateDigits,
-    month_tc_array: dateDigits,
-    month_unit_en: 'date/slash.png',
-    month_unit_sc: 'date/slash.png',
-    month_unit_tc: 'date/slash.png',
+    month_en_array: dd,
+    month_sc_array: dd,
+    month_tc_array: dd,
+    month_unit_en: slash,
+    month_unit_sc: slash,
+    month_unit_tc: slash,
     day_follow: 1,
     day_zero: 1,
-    day_en_array: dateDigits,
-    day_sc_array: dateDigits,
-    day_tc_array: dateDigits
+    day_en_array: dd,
+    day_sc_array: dd,
+    day_tc_array: dd
   })
 }
 
@@ -106,14 +113,16 @@ function dateRow(y) {
 // x=30/y=398 the digit boxes reached ~96px from the corner-arc center
 // and the real screen clipped them. x=64/y=390 keeps the glyph boxes
 // ~73px from the arc centers: inside with margin.
-function bottomRow() {
+function bottomRow(sfx) {
+  sfx = sfx || ''
+  const pct = 'batt' + sfx + '/percent.png'
   cw(hmUI.widget.TEXT_IMG, {
     x: 64,
     y: 390,
     w: 150,
     h: 44,
     type: hmUI.data_type.STEP,
-    font_array: stepDigits,
+    font_array: sfx ? digitArray('steps' + sfx) : stepDigits,
     align_h: hmUI.align.LEFT
   })
   cw(hmUI.widget.TEXT_IMG, {
@@ -122,10 +131,10 @@ function bottomRow() {
     w: 150,
     h: 44,
     type: hmUI.data_type.BATTERY,
-    font_array: battDigits,
-    unit_sc: 'batt/percent.png',
-    unit_tc: 'batt/percent.png',
-    unit_en: 'batt/percent.png',
+    font_array: sfx ? digitArray('batt' + sfx) : battDigits,
+    unit_sc: pct,
+    unit_tc: pct,
+    unit_en: pct,
     align_h: hmUI.align.RIGHT
   })
 }
@@ -219,6 +228,7 @@ let secDigit1 = null
 let secDigit2 = null
 let minutePupil = null
 let satTimer = null
+let secsDir = 'secs'
 
 function placePupil(w, cx, cy) {
   w.setProperty(hmUI.prop.MORE, { x: cx - PUPIL_C, y: cy - PUPIL_C })
@@ -234,12 +244,12 @@ function tickSat() {
   secDigit1.setProperty(hmUI.prop.MORE, {
     x: lx - SEC_DIG_W,
     y: ly - SEC_DIG_H / 2,
-    src: 'secs/' + Math.floor(s / 10) + '.png'
+    src: secsDir + '/' + Math.floor(s / 10) + '.png'
   })
   secDigit2.setProperty(hmUI.prop.MORE, {
     x: lx,
     y: ly - SEC_DIG_H / 2,
-    src: 'secs/' + (s % 10) + '.png'
+    src: secsDir + '/' + (s % 10) + '.png'
   })
 
   // right eye: a minute hand in disguise, one revolution per hour
@@ -266,43 +276,49 @@ function stopSat() {
   }
 }
 
-function buildSaturday() {
+function buildSaturday(night) {
   // xeyes, live edition: a 4 Hz timer slides the pupil sprites around.
-  cw(hmUI.widget.IMG, { x: 0, y: 0, src: 'bg_sat.png' })
+  // At night: black eyes, dim grey pupils, dimmed digits.
+  const sfx = night ? '_n' : ''
+  const pupil = night ? 'pupil_dot_n.png' : 'pupil_dot.png'
+  const td = night ? digitArray('time_n') : timeDigits
+  const colon = 'time' + sfx + '/colon.png'
+  secsDir = 'secs' + sfx
+  cw(hmUI.widget.IMG, { x: 0, y: 0, src: night ? 'bg_sat_n.png' : 'bg_sat.png' })
   secPupil = cw(hmUI.widget.IMG, {
     x: EYE_L_X - PUPIL_C,
     y: EYE_L_Y - PUPIL_C,
-    src: 'pupil_dot.png'
+    src: pupil
   })
   secDigit1 = cw(hmUI.widget.IMG, {
     x: EYE_L_X - SEC_DIG_W,
     y: EYE_L_Y - SEC_DIG_H / 2,
-    src: 'secs/0.png'
+    src: secsDir + '/0.png'
   })
   secDigit2 = cw(hmUI.widget.IMG, {
     x: EYE_L_X,
     y: EYE_L_Y - SEC_DIG_H / 2,
-    src: 'secs/0.png'
+    src: secsDir + '/0.png'
   })
   minutePupil = cw(hmUI.widget.IMG, {
     x: EYE_R_X - PUPIL_C,
     y: EYE_R_Y - PUPIL_C,
-    src: 'pupil_dot.png'
+    src: pupil
   })
-  dateRow(52)
+  dateRow(52, sfx)
   cw(hmUI.widget.IMG_TIME, {
     hour_zero: 1,
     hour_startX: 57,
     hour_startY: 296,
-    hour_array: timeDigits,
-    hour_unit_sc: 'time/colon.png',
-    hour_unit_tc: 'time/colon.png',
-    hour_unit_en: 'time/colon.png',
+    hour_array: td,
+    hour_unit_sc: colon,
+    hour_unit_tc: colon,
+    hour_unit_en: colon,
     minute_follow: 1,
     minute_zero: 1,
-    minute_array: timeDigits
+    minute_array: td
   })
-  bottomRow()
+  bottomRow(sfx)
   startSat()
 }
 
@@ -379,48 +395,54 @@ function buildSunday() {
   startSun()
 }
 
-function buildMonday() {
+function buildMonday(night) {
   // v9n consulting — light minimal face in the v9n.us design system.
   // Wordmark, hairline, and chip outlines are baked into bg_mon.png.
-  cw(hmUI.widget.IMG, { x: 0, y: 0, src: 'bg_mon.png' })
+  // At night: "v9n after hours", a dark navy page with steel-blue digits.
+  const n = night ? 'n' : ''
+  const tv = night ? digitArray('time_vn') : timeVDigits
+  const dv = night ? digitArray('date_vn') : dateVDigits
+  const nv = night ? digitArray('num_vn') : numVDigits
+  const wv = night ? weekList('week_vn') : weekVArray
+  cw(hmUI.widget.IMG, { x: 0, y: 0, src: night ? 'bg_mon_n.png' : 'bg_mon.png' })
   cw(hmUI.widget.IMG_WEEK, {
     x: 112,
     y: 106,
-    week_en: weekVArray,
-    week_sc: weekVArray,
-    week_tc: weekVArray
+    week_en: wv,
+    week_sc: wv,
+    week_tc: wv
   })
   cw(hmUI.widget.IMG_DATE, {
     month_startX: 194,
     month_startY: 106,
     month_zero: 1,
-    month_en_array: dateVDigits,
-    month_sc_array: dateVDigits,
-    month_tc_array: dateVDigits,
-    month_unit_en: 'date_v/slash.png',
-    month_unit_sc: 'date_v/slash.png',
-    month_unit_tc: 'date_v/slash.png',
+    month_en_array: dv,
+    month_sc_array: dv,
+    month_tc_array: dv,
+    month_unit_en: 'date_v' + n + '/slash.png',
+    month_unit_sc: 'date_v' + n + '/slash.png',
+    month_unit_tc: 'date_v' + n + '/slash.png',
     day_follow: 1,
     day_zero: 1,
-    day_en_array: dateVDigits,
-    day_sc_array: dateVDigits,
-    day_tc_array: dateVDigits
+    day_en_array: dv,
+    day_sc_array: dv,
+    day_tc_array: dv
   })
   cw(hmUI.widget.IMG_TIME, {
     hour_zero: 1,
     hour_startX: 57,
     hour_startY: 168,
-    hour_array: timeVDigits,
-    hour_unit_sc: 'time_v/colon.png',
-    hour_unit_tc: 'time_v/colon.png',
-    hour_unit_en: 'time_v/colon.png',
+    hour_array: tv,
+    hour_unit_sc: 'time_v' + n + '/colon.png',
+    hour_unit_tc: 'time_v' + n + '/colon.png',
+    hour_unit_en: 'time_v' + n + '/colon.png',
     minute_follow: 1,
     minute_zero: 1,
-    minute_array: timeVDigits,
+    minute_array: tv,
     second_zero: 1,
     second_startX: 294,
     second_startY: 218,
-    second_array: dateVDigits
+    second_array: dv
   })
   cw(hmUI.widget.TEXT_IMG, {
     x: 30,
@@ -428,7 +450,7 @@ function buildMonday() {
     w: 155,
     h: 44,
     type: hmUI.data_type.STEP,
-    font_array: numVDigits,
+    font_array: nv,
     align_h: hmUI.align.CENTER_H
   })
   cw(hmUI.widget.TEXT_IMG, {
@@ -437,18 +459,18 @@ function buildMonday() {
     w: 155,
     h: 44,
     type: hmUI.data_type.BATTERY,
-    font_array: numVDigits,
-    unit_sc: 'num_v/percent.png',
-    unit_tc: 'num_v/percent.png',
-    unit_en: 'num_v/percent.png',
+    font_array: nv,
+    unit_sc: 'num_v' + n + '/percent.png',
+    unit_tc: 'num_v' + n + '/percent.png',
+    unit_en: 'num_v' + n + '/percent.png',
     align_h: hmUI.align.CENTER_H
   })
 }
 
 function render() {
   mode = dayMode()
-  if (mode === 'mon') buildMonday()
-  else if (mode === 'sat') buildSaturday()
+  if (mode === 'mon' || mode === 'mon_n') buildMonday(mode === 'mon_n')
+  else if (mode === 'sat' || mode === 'sat_n') buildSaturday(mode === 'sat_n')
   else if (mode === 'sun') buildSunday()
   else buildWeekday()
   // tiny build stamp (git commit, baked by gen_version.py at build time)
@@ -473,7 +495,7 @@ WatchFace({
           })
           widgets = []
           render()
-        } else if (mode === 'sat') {
+        } else if (mode === 'sat' || mode === 'sat_n') {
           startSat()
         } else if (mode === 'sun') {
           startSun()
