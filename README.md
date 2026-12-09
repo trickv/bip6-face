@@ -32,6 +32,12 @@ day of week:
 - `xeyes-app/` — bonus Mini Program: true xeyes, both pupils roll toward gravity via the accelerometer (apps get the `@zos` API that watchfaces can't have)
 - `v9n-card-app/` — bonus Mini Program: v9n consulting business card — logo screen, then swipe right through QR codes (v9n.us, blog, vCard with cell number)
 - `launch-clock-app/` — bonus Mini Program: launch countdown clock (see below)
+- `battery-log-app/` — Mini Program: logs the battery every 15 minutes from a
+  background service (woken by chained alarms) into a file on the watch, and
+  uploads the backlog through the phone to watch-battery on yellow
+  (https://watch-battery.yellow.v9n.us) whenever it is opened. Needs
+  `app-side/config.js` (gitignored; copy `config.example.js`, password in
+  `~/.config/watch-battery/ingest-password` on yellow).
 
 ## Build
 
