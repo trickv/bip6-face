@@ -136,49 +136,54 @@ Page(
     // alarms), start the notification probe, and arm an alarm to wake it
     // again in 2 minutes. A notification proves the service code ran.
     runProbe() {
-      const file = 'app-service/probe_n'
-      const read = () => {
+      const file = 'app-service/probe_s'
+      const readTxt = (path) => {
         try {
-          return fs.readFileSync({ path: 'probe_n.txt', options: { encoding: 'utf8' } }) || ''
+          const v = fs.readFileSync({ path: path, options: { encoding: 'utf8' } })
+          return typeof v === 'string' && v ? v : ''
         } catch (e) {
           return ''
         }
       }
-      let stopped = 0
+      // what the page can see of each background write (c: via appId)
+      const readC = () => {
+        try {
+          const fd = fs.openSync({ path: 's_c.txt', flag: fs.O_RDONLY, options: { appId: 25080706 } })
+          const buf = new ArrayBuffer(64)
+          const n = fs.readSync({ fd: fd, buffer: buf })
+          fs.closeSync({ fd: fd })
+          return n > 0 ? 'yes' : 'empty'
+        } catch (e) {
+          return 'no'
+        }
+      }
       try {
-        ;(service.getAllAppServices() || []).forEach((f) => {
-          stopped++
-          service.stop({ file: f, url: f, complete_func: () => {} })
-        })
+        ;(service.getAllAppServices() || []).forEach((f) => service.stop({ file: f, url: f, complete_func: () => {} }))
       } catch (e) {}
       try {
         ;(alarm.getAllAlarms() || []).forEach((id) => alarm.cancel(id))
       } catch (e) {}
+      ;['s_a.txt', 's_b.txt'].forEach((p) => {
+        try {
+          fs.writeFileSync({ path: p, data: '', options: { encoding: 'utf8' } })
+        } catch (e) {}
+      })
       try {
-        fs.writeFileSync({ path: 'probe_n.txt', data: '', options: { encoding: 'utf8' } })
+        fs.writeFileSync({ path: 'pw.txt', data: 'page', options: { encoding: 'utf8' } })
       } catch (e) {}
       const show = (extra) => {
-        const m = read()
-        this.wNote.setProperty(hmUI.prop.TEXT,
-          'stopped ' + stopped + ' · ' + extra + '\nmarker: ' + (m || 'none'))
-        this.wNote.setProperty(hmUI.prop.COLOR, m ? C_OK : C_DIM)
+        const seen = 'page sees a:' + (readTxt('s_a.txt') ? 'yes' : 'no') + ' b:' + (readTxt('s_b.txt') ? 'yes' : 'no') + ' c:' + readC()
+        this.wNote.setProperty(hmUI.prop.TEXT, extra + '\n' + seen)
       }
       setTimeout(() => {
         let code = '?'
-        let aid = '?'
         try {
           code = String(service.start({ file: file, url: file, param: 'start', complete_func: () => {} }))
         } catch (e) {
           code = 'err'
         }
-        try {
-          aid = String(alarm.set({ url: file, delay: 120, store: true, param: 'alarm' }))
-        } catch (e) {
-          aid = 'err'
-        }
-        const extra = 'start ' + code + ' · alarm ' + aid
-        show(extra)
-        setTimeout(() => show(extra), 4000)
+        show('start ' + code)
+        setTimeout(() => show('start ' + code), 4000)
       }, 1500)
     },
 
