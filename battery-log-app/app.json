@@ -5,8 +5,8 @@
     "appName": "Battery Log",
     "appType": "app",
     "version": {
-      "code": 2,
-      "name": "1.0.2"
+      "code": 3,
+      "name": "1.0.3"
     },
     "icon": "icon.png",
     "vender": "trickv",
@@ -33,7 +33,11 @@
         },
         "app-service": {
           "services": [
-            "app-service/logger"
+            "app-service/logger",
+            "app-service/probe_a",
+            "app-service/probe_b",
+            "app-service/probe_c",
+            "app-service/probe_d"
           ]
         },
         "app-side": {

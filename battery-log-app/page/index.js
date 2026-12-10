@@ -6,6 +6,7 @@ import { Battery } from '@zos/sensor'
 import { queryPermission, requestPermission } from '@zos/app'
 import * as service from '@zos/app-service'
 import * as alarm from '@zos/alarm'
+import * as fs from '@zos/fs'
 import { BasePage } from '@zeppos/zml/base-page'
 import { appendReading, dropUpTo, readReadings, readState, writeState } from '../utils/log'
 
@@ -50,7 +51,7 @@ Page(
       this.wLogger = text(164, 20, C_DIM)
       this.wAlarm = text(194, 20, C_DIM)
       this.wUpload = text(222, 18, C_DIM, 66)
-      this.wNote = text(290, 18, C_DIM, 40)
+      this.wNote = text(286, 16, C_DIM, 46)
       const button = (x, w, label, fn) =>
         hmUI.createWidget(hmUI.widget.BUTTON, {
           x: x, y: 336, w: w, h: 56, radius: 14, text: label, text_size: 22, color: 0xffffff,
@@ -67,8 +68,15 @@ Page(
       this.render()
       this.ensurePermission(() => {
         const st = readState()
-        if (!st.lastRun || nowS() - st.lastRun > STALE_S) this.restart('logger was not running')
+        let pending = 0
+        try {
+          pending = (alarm.getAllAlarms() || []).length
+        } catch (e) {}
+        // only re-arm when nothing is pending, so a scheduled wake-up gets
+        // its chance to fire before we judge it
+        if ((!st.lastRun || nowS() - st.lastRun > STALE_S) && !pending) this.restart('logger was not running')
         this.upload()
+        this.runProbes()
       })
     },
 
@@ -122,6 +130,55 @@ Page(
         writeState({ pageAlarm: 'error: ' + e })
       }
       this.render()
+    },
+
+    // TEMPORARY bisect: start each probe service in turn; each writes
+    // probe_<x>.txt from its onInit if its imports load and it runs.
+    runProbes() {
+      const ids = ['a', 'b', 'c', 'd']
+      const read = (x) => {
+        try {
+          const s = fs.readFileSync({ path: 'probe_' + x + '.txt', options: { encoding: 'utf8' } })
+          return typeof s === 'string' && s ? s : ''
+        } catch (e) {
+          return ''
+        }
+      }
+      ids.forEach((x) => {
+        try {
+          fs.writeFileSync({ path: 'probe_' + x + '.txt', data: '', options: { encoding: 'utf8' } })
+        } catch (e) {}
+      })
+      const codes = {}
+      const show = () => {
+        const parts = ids.map((x) => {
+          const m = read(x)
+          return x.toUpperCase() + ':' + (m ? (m.indexOf('threw') >= 0 ? 'threw' : 'ran' + m.replace(/^ran \d+/, '')) : 'no (' + (codes[x] || '-') + ')')
+        })
+        let tr = ''
+        try {
+          tr = fs.readFileSync({ path: 'logger_trace.txt', options: { encoding: 'utf8' } }) || ''
+        } catch (e) {}
+        this.wNote.setProperty(hmUI.prop.TEXT, parts.join(' ') + '\nlogger trace: ' + (tr || 'none'))
+        this.wNote.setProperty(hmUI.prop.COLOR, C_DIM)
+      }
+      const next = (i) => {
+        if (i >= ids.length) return show()
+        const file = 'app-service/probe_' + ids[i]
+        try {
+          codes[ids[i]] = String(service.start({ file: file, url: file, param: 'probe', complete_func: () => {} }))
+        } catch (e) {
+          codes[ids[i]] = 'err'
+        }
+        setTimeout(() => {
+          try {
+            service.stop({ file: file, url: file, complete_func: () => {} })
+          } catch (e) {}
+          show()
+          next(i + 1)
+        }, 3000)
+      }
+      next(0)
     },
 
     upload() {
