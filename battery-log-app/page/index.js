@@ -62,12 +62,17 @@ Page(
       this.upload()
     },
 
-    // Face log + manual samples, oldest first, one per timestamp.
+    // Face log + manual samples, oldest first, one per timestamp. Manual
+    // samples carry a third field 'm', which the server stores as
+    // src: manual and the chart draws as dots.
     allReadings() {
       const face = readFaceLog()
       const byT = {}
-      ;(face || []).concat(readManual()).forEach((r) => {
+      ;(face || []).forEach((r) => {
         byT[r[0]] = r
+      })
+      readManual().forEach((r) => {
+        byT[r[0]] = [r[0], r[1], 'm']
       })
       return {
         face: face,
