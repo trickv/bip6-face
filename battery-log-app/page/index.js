@@ -6,13 +6,14 @@ import { Battery } from '@zos/sensor'
 import { queryPermission, requestPermission } from '@zos/app'
 import * as service from '@zos/app-service'
 import * as alarm from '@zos/alarm'
+import * as router from '@zos/router'
 import * as fs from '@zos/fs'
 import { BasePage } from '@zeppos/zml/base-page'
 import { appendReading, dropUpTo, readReadings, readState, writeState } from '../utils/log'
 
 const W = 390
 const SERVICE = 'app-service/logger'
-const PERMS = ['device:os.bg_service', 'device:os.notification']
+const PERMS = ['device:os.bg_service', 'device:os.notification', 'device:os.local_storage']
 const STALE_S = 40 * 60 // logger silent this long: restart it
 const CHUNK = 400
 
@@ -58,7 +59,11 @@ Page(
           normal_color: 0x1d2a3a, press_color: 0x2d4a6a, click_func: fn
         })
       button(40, 150, 'Upload', () => this.upload())
-      button(200, 150, 'Restart', () => this.restart('restarted by hand'))
+      button(200, 150, 'Storage', () => {
+        try {
+          router.push({ url: 'page/lsread' })
+        } catch (e) {}
+      })
 
       try {
         appendReading(nowS(), new Battery().getCurrent())

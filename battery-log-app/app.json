@@ -5,8 +5,8 @@
     "appName": "Battery Log",
     "appType": "app",
     "version": {
-      "code": 5,
-      "name": "1.0.5"
+      "code": 6,
+      "name": "1.0.6"
     },
     "icon": "icon.png",
     "vender": "trickv",
@@ -15,7 +15,8 @@
   "permissions": [
     "device:os.bg_service",
     "device:os.alarm",
-    "device:os.notification"
+    "device:os.notification",
+    "device:os.local_storage"
   ],
   "runtime": {
     "apiVersion": {
@@ -29,7 +30,8 @@
       "module": {
         "page": {
           "pages": [
-            "page/index"
+            "page/index",
+            "page/lsread"
           ]
         },
         "app-service": {
