@@ -5,8 +5,8 @@
     "appName": "Battery Log",
     "appType": "app",
     "version": {
-      "code": 3,
-      "name": "1.0.3"
+      "code": 4,
+      "name": "1.0.4"
     },
     "icon": "icon.png",
     "vender": "trickv",
@@ -14,7 +14,8 @@
   },
   "permissions": [
     "device:os.bg_service",
-    "device:os.alarm"
+    "device:os.alarm",
+    "device:os.notification"
   ],
   "runtime": {
     "apiVersion": {
@@ -34,10 +35,7 @@
         "app-service": {
           "services": [
             "app-service/logger",
-            "app-service/probe_a",
-            "app-service/probe_b",
-            "app-service/probe_c",
-            "app-service/probe_d"
+            "app-service/probe_n"
           ]
         },
         "app-side": {

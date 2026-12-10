@@ -12,7 +12,7 @@ import { appendReading, dropUpTo, readReadings, readState, writeState } from '..
 
 const W = 390
 const SERVICE = 'app-service/logger'
-const PERM = 'device:os.bg_service'
+const PERMS = ['device:os.bg_service', 'device:os.notification']
 const STALE_S = 40 * 60 // logger silent this long: restart it
 const CHUNK = 400
 
@@ -74,20 +74,20 @@ Page(
         } catch (e) {}
         // only re-arm when nothing is pending, so a scheduled wake-up gets
         // its chance to fire before we judge it
-        if ((!st.lastRun || nowS() - st.lastRun > STALE_S) && !pending) this.restart('logger was not running')
         this.upload()
-        this.runProbes()
+        this.runProbe()
       })
     },
 
     ensurePermission(next) {
       try {
-        const [status] = queryPermission({ permissions: [PERM] })
-        if (status === 2) return next()
+        const status = queryPermission({ permissions: PERMS })
+        if (status.every((x) => x === 2)) return next()
         requestPermission({
-          permissions: [PERM],
-          callback: ([result]) => {
-            writeState({ permission: result === 2 ? 'granted' : 'refused (' + result + ')' })
+          permissions: PERMS,
+          callback: (results) => {
+            const ok = results.every((x) => x === 2)
+            writeState({ permission: ok ? 'granted' : 'refused (' + results.join(',') + ')' })
             this.render()
             next()
           }
@@ -132,53 +132,54 @@ Page(
       this.render()
     },
 
-    // TEMPORARY bisect: start each probe service in turn; each writes
-    // probe_<x>.txt from its onInit if its imports load and it runs.
-    runProbes() {
-      const ids = ['a', 'b', 'c', 'd']
-      const read = (x) => {
+    // TEMPORARY: free the single service slot (stop everything, cancel all
+    // alarms), start the notification probe, and arm an alarm to wake it
+    // again in 2 minutes. A notification proves the service code ran.
+    runProbe() {
+      const file = 'app-service/probe_n'
+      const read = () => {
         try {
-          const s = fs.readFileSync({ path: 'probe_' + x + '.txt', options: { encoding: 'utf8' } })
-          return typeof s === 'string' && s ? s : ''
+          return fs.readFileSync({ path: 'probe_n.txt', options: { encoding: 'utf8' } }) || ''
         } catch (e) {
           return ''
         }
       }
-      ids.forEach((x) => {
-        try {
-          fs.writeFileSync({ path: 'probe_' + x + '.txt', data: '', options: { encoding: 'utf8' } })
-        } catch (e) {}
-      })
-      const codes = {}
-      const show = () => {
-        const parts = ids.map((x) => {
-          const m = read(x)
-          return x.toUpperCase() + ':' + (m ? (m.indexOf('threw') >= 0 ? 'threw' : 'ran' + m.replace(/^ran \d+/, '')) : 'no (' + (codes[x] || '-') + ')')
+      let stopped = 0
+      try {
+        ;(service.getAllAppServices() || []).forEach((f) => {
+          stopped++
+          service.stop({ file: f, url: f, complete_func: () => {} })
         })
-        let tr = ''
-        try {
-          tr = fs.readFileSync({ path: 'logger_trace.txt', options: { encoding: 'utf8' } }) || ''
-        } catch (e) {}
-        this.wNote.setProperty(hmUI.prop.TEXT, parts.join(' ') + '\nlogger trace: ' + (tr || 'none'))
-        this.wNote.setProperty(hmUI.prop.COLOR, C_DIM)
+      } catch (e) {}
+      try {
+        ;(alarm.getAllAlarms() || []).forEach((id) => alarm.cancel(id))
+      } catch (e) {}
+      try {
+        fs.writeFileSync({ path: 'probe_n.txt', data: '', options: { encoding: 'utf8' } })
+      } catch (e) {}
+      const show = (extra) => {
+        const m = read()
+        this.wNote.setProperty(hmUI.prop.TEXT,
+          'stopped ' + stopped + ' · ' + extra + '\nmarker: ' + (m || 'none'))
+        this.wNote.setProperty(hmUI.prop.COLOR, m ? C_OK : C_DIM)
       }
-      const next = (i) => {
-        if (i >= ids.length) return show()
-        const file = 'app-service/probe_' + ids[i]
+      setTimeout(() => {
+        let code = '?'
+        let aid = '?'
         try {
-          codes[ids[i]] = String(service.start({ file: file, url: file, param: 'probe', complete_func: () => {} }))
+          code = String(service.start({ file: file, url: file, param: 'start', complete_func: () => {} }))
         } catch (e) {
-          codes[ids[i]] = 'err'
+          code = 'err'
         }
-        setTimeout(() => {
-          try {
-            service.stop({ file: file, url: file, complete_func: () => {} })
-          } catch (e) {}
-          show()
-          next(i + 1)
-        }, 3000)
-      }
-      next(0)
+        try {
+          aid = String(alarm.set({ url: file, delay: 120, store: true, param: 'alarm' }))
+        } catch (e) {
+          aid = 'err'
+        }
+        const extra = 'start ' + code + ' · alarm ' + aid
+        show(extra)
+        setTimeout(() => show(extra), 4000)
+      }, 1500)
     },
 
     upload() {
