@@ -4,7 +4,7 @@
 import * as hmUI from '@zos/ui'
 import { Battery } from '@zos/sensor'
 import { BasePage } from '@zeppos/zml/base-page'
-import { readFaceLog, readSent, writeSent } from '../utils/log'
+import { appendManual, readFaceLog, readManual, readSent, writeSent } from '../utils/log'
 
 const W = 390
 const CHUNK = 400
@@ -38,19 +38,49 @@ Page(
       this.wLog = text(140, 20, C_DIM, 56)
       this.wSent = text(200, 20, C_DIM, 56)
       this.wNote = text(262, 20, C_DIM, 56)
-      hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 95, y: 336, w: 200, h: 56, radius: 14, text: 'Upload', text_size: 22, color: 0xffffff,
-        normal_color: 0x1d2a3a, press_color: 0x2d4a6a, click_func: () => this.upload()
-      })
+      const button = (x, label, fn) =>
+        hmUI.createWidget(hmUI.widget.BUTTON, {
+          x: x, y: 336, w: 150, h: 56, radius: 14, text: label, text_size: 22, color: 0xffffff,
+          normal_color: 0x1d2a3a, press_color: 0x2d4a6a, click_func: fn
+        })
+      button(40, 'Sample', () => this.sample())
+      button(200, 'Upload', () => this.upload())
       this.render()
       this.upload()
+    },
+
+    // Manual sample: record now, then upload it (and anything else pending).
+    sample() {
+      let pct
+      try {
+        pct = new Battery().getCurrent()
+        appendManual(Math.floor(Date.now() / 1000), pct)
+      } catch (e) {
+        return this.note('sample failed: ' + e, C_BAD)
+      }
+      this.note('sampled ' + pct + '%', C_OK)
+      this.upload()
+    },
+
+    // Face log + manual samples, oldest first, one per timestamp.
+    allReadings() {
+      const face = readFaceLog()
+      const byT = {}
+      ;(face || []).concat(readManual()).forEach((r) => {
+        byT[r[0]] = r
+      })
+      return {
+        face: face,
+        rows: Object.keys(byT).map((k) => byT[k]).sort((a, b) => a[0] - b[0])
+      }
     },
 
     render() {
       try {
         this.wPct.setProperty(hmUI.prop.TEXT, new Battery().getCurrent() + '%')
       } catch (e) {}
-      const rows = readFaceLog()
+      const { face: rows, rows: all } = this.allReadings()
+      const manual = readManual().length
       const sent = readSent()
       if (rows === null) {
         this.wLog.setProperty(hmUI.prop.TEXT, 'no log from the watch face yet\n(needs GLX Gears 1.0.6+)')
@@ -60,10 +90,11 @@ Page(
           (rows.length ? '\nnewest ' + stamp(rows[rows.length - 1][0]) : ''))
         this.wLog.setProperty(hmUI.prop.COLOR, rows.length ? C_OK : C_WARN)
       }
-      const pending = rows ? rows.filter((r) => r[0] > sent).length : 0
+      const pending = all.filter((r) => r[0] > sent).length
       this.wSent.setProperty(hmUI.prop.TEXT, 'to upload: ' + pending +
+        (manual ? ' · manual samples: ' + manual : '') +
         '\nuploaded up to: ' + (sent ? stamp(sent) : 'nothing yet'))
-      return { rows: rows || [], sent: sent }
+      return { rows: all, sent: sent }
     },
 
     upload() {

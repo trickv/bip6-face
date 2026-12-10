@@ -7,6 +7,7 @@ import * as fs from '@zos/fs'
 export const FACE_APP_ID = 25080701
 const FACE_LOG = 'battery.csv'
 const SENT = 'sent.txt' // newest timestamp the server has acknowledged
+const MANUAL = 'manual.csv' // samples taken with the Sample button
 
 // null if the file can't be opened (face not installed / not logging yet)
 export function readFaceLog() {
@@ -50,4 +51,24 @@ export function writeSent(t) {
   try {
     fs.writeFileSync({ path: SENT, data: String(t), options: { encoding: 'utf8' } })
   } catch (e) {}
+}
+
+// Manual samples live in this app's own /data (pages can write; only the
+// background service couldn't).
+export function readManual() {
+  try {
+    const s = fs.readFileSync({ path: MANUAL, options: { encoding: 'utf8' } })
+    return (typeof s === 'string' ? s : '')
+      .split('\n')
+      .map((l) => l.split(',').map(Number))
+      .filter((r) => r.length === 2 && r[0] > 1.7e9)
+  } catch (e) {
+    return []
+  }
+}
+
+export function appendManual(t, pct) {
+  // keep the last ~2000 samples; older ones were uploaded long ago
+  const rows = readManual().concat([[t, pct]]).slice(-2000)
+  fs.writeFileSync({ path: MANUAL, data: rows.map((r) => r.join(',')).join('\n') + '\n', options: { encoding: 'utf8' } })
 }
