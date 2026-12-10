@@ -49,8 +49,8 @@ Page(
       this.wStored = text(134, 20, C_DIM)
       this.wLogger = text(164, 20, C_DIM)
       this.wAlarm = text(194, 20, C_DIM)
-      this.wUpload = text(224, 20, C_DIM, 52)
-      this.wNote = text(280, 18, C_DIM, 46)
+      this.wUpload = text(222, 18, C_DIM, 66)
+      this.wNote = text(290, 18, C_DIM, 40)
       const button = (x, w, label, fn) =>
         hmUI.createWidget(hmUI.widget.BUTTON, {
           x: x, y: 336, w: w, h: 56, radius: 14, text: label, text_size: 22, color: 0xffffff,
@@ -96,17 +96,30 @@ Page(
       try {
         ;(alarm.getAllAlarms() || []).forEach((id) => alarm.cancel(id))
       } catch (e) {}
+      // The types call the path `file`; Zepp's examples use `url`. Pass
+      // both, and keep start()'s return code: 0 ok, 5 not supported,
+      // 6 prohibited, 7 too many services.
       try {
-        service.start({
+        const code = service.start({
           file: SERVICE,
+          url: SERVICE,
           param: 'page',
           complete_func: (r) => {
-            writeState({ startResult: r && r.result ? 'ok' : 'failed', startWhy: why, startAt: nowS() })
+            writeState({ startResult: (r && r.result ? 'ok' : 'failed') + ' (code ' + readState().startCode + ')' })
             this.render()
           }
         })
+        writeState({ startCode: String(code), startWhy: why, startAt: nowS() })
       } catch (e) {
         writeState({ startResult: 'error: ' + e, startAt: nowS() })
+      }
+      // Arm the first wake-up from here too, so alarms get tested even if
+      // starting the service directly is refused.
+      try {
+        const id = alarm.set({ url: SERVICE, delay: 15 * 60, store: true, param: 'page-alarm' })
+        writeState({ pageAlarm: id ? 'armed #' + id : 'set returned 0' })
+      } catch (e) {
+        writeState({ pageAlarm: 'error: ' + e })
       }
       this.render()
     },
@@ -153,9 +166,18 @@ Page(
       if (st.permission && st.permission !== 'granted') alarmText = 'permission ' + st.permission
       this.wAlarm.setProperty(hmUI.prop.TEXT, alarmText)
       this.wAlarm.setProperty(hmUI.prop.COLOR, st.lastError || !st.alarmId ? C_WARN : C_DIM)
+      let svc = '?'
+      let alarms = '?'
+      try {
+        svc = String((service.getAllAppServices() || []).length)
+      } catch (e) {}
+      try {
+        alarms = String((alarm.getAllAlarms() || []).length)
+      } catch (e) {}
       this.wUpload.setProperty(hmUI.prop.TEXT,
         'uploaded: ' + (st.lastUpload ? hhmm(st.lastUpload) + ', ' + (st.uploaded || 0) + ' total' : 'never') +
-        (st.startResult ? '\nstart: ' + st.startResult : ''))
+        '\nstart: ' + (st.startResult || '–') + ' · alarm: ' + (st.pageAlarm || '–') +
+        '\nservices running ' + svc + ' · alarms pending ' + alarms)
     }
   })
 )
