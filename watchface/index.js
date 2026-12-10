@@ -467,6 +467,41 @@ function buildMonday(night) {
   })
 }
 
+// ---- battery log -----------------------------------------------------------
+// On each wake (at most every 10 minutes) append "unix_seconds,percent" to
+// battery.csv in the face's /data. The Battery Log app reads it with
+// openSync({ options: { appId: 25080701 } }) and uploads it: a Zepp app
+// service on the Bip 6 can run but can't write files, so the face, which
+// wakes dozens of times a day anyway, does the sampling. Never allowed to
+// break the face: every step is guarded.
+const BATT_LOG = 'battery.csv'
+const BATT_EVERY_S = 600
+const BATT_MAX_BYTES = 64 * 1024 // ~6 weeks; then start over
+let battSensor = null
+let lastBattLog = 0
+
+function logBattery() {
+  try {
+    const now = Math.floor(new Date().getTime() / 1000)
+    if (now - lastBattLog < BATT_EVERY_S) return
+    if (!battSensor) battSensor = hmSensor.createSensor(hmSensor.id.BATTERY)
+    const line = now + ',' + battSensor.current + '\n'
+    try {
+      const st = hmFS.stat(BATT_LOG)
+      if (st && st[0] && st[0].size > BATT_MAX_BYTES) hmFS.remove(BATT_LOG)
+    } catch (e) {}
+    const append = typeof hmFS.O_APPEND === 'number' ? hmFS.O_APPEND : 0
+    const fd = hmFS.open(BATT_LOG, hmFS.O_WRONLY | hmFS.O_CREAT | append)
+    if (fd < 0) return
+    if (!append) hmFS.seek(fd, 0, hmFS.SEEK_END)
+    const buf = new Uint8Array(line.length)
+    for (let i = 0; i < line.length; i++) buf[i] = line.charCodeAt(i)
+    hmFS.write(fd, buf.buffer, 0, buf.length)
+    hmFS.close(fd)
+    lastBattLog = now
+  } catch (e) {}
+}
+
 function render() {
   mode = dayMode()
   if (mode === 'mon' || mode === 'mon_n') buildMonday(mode === 'mon_n')
@@ -483,10 +518,12 @@ WatchFace({
   build() {
     timeSensor = hmSensor.createSensor(hmSensor.id.TIME)
     render()
+    logBattery()
     // re-check the day whenever the face wakes; rebuild on a day-class
     // change, and run the Saturday timer only while the screen is on
     hmUI.createWidget(hmUI.widget.WIDGET_DELEGATE, {
       resume_call: function () {
+        logBattery()
         if (dayMode() !== mode) {
           stopSat()
           stopSun()

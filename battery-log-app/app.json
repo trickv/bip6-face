@@ -5,19 +5,14 @@
     "appName": "Battery Log",
     "appType": "app",
     "version": {
-      "code": 6,
-      "name": "1.0.6"
+      "code": 7,
+      "name": "1.0.7"
     },
     "icon": "icon.png",
     "vender": "trickv",
-    "description": "Logs the battery level every 15 minutes and uploads it through the phone"
+    "description": "Uploads the battery readings the GLX Gears face logs, through the phone"
   },
-  "permissions": [
-    "device:os.bg_service",
-    "device:os.alarm",
-    "device:os.notification",
-    "device:os.local_storage"
-  ],
+  "permissions": [],
   "runtime": {
     "apiVersion": {
       "compatible": "4.0",
@@ -30,14 +25,7 @@
       "module": {
         "page": {
           "pages": [
-            "page/index",
-            "page/lsread"
-          ]
-        },
-        "app-service": {
-          "services": [
-            "app-service/logger",
-            "app-service/probe_s"
+            "page/index"
           ]
         },
         "app-side": {

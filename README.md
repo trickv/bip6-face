@@ -17,6 +17,13 @@ day of week:
   the hm* globals — verified on-device, see branch `probe-api2`. The real
   googly eyes live in the `xeyes-app/` Mini Program instead.)
 - **Sunday: cowsay** — the cow says the time, seconds included.
+- **Battery log**: on each wake, at most every 10 minutes, the face appends
+  `unix_seconds,percent` to `battery.csv` in its /data (64 KB cap, then it
+  starts over). The Battery Log app reads it by the face's appId. Why not a
+  background service: on the Bip 6 (Dec 2026 probes) a Zepp app service
+  runs, on start() and on alarms, but can't write files (writeFileSync is
+  a silent no-op, openSync for write returns -1), and its LocalStorage
+  isn't shared with the app's pages, so it has no way to hand data over.
 - **Night (19:00–07:00)**: Saturday and Monday switch to darker versions,
   picked when the face wakes. xeyes gets black eyes with dim grey pupils
   and dimmed digits; Monday becomes "v9n after hours", a dark navy page
@@ -32,10 +39,9 @@ day of week:
 - `xeyes-app/` — bonus Mini Program: true xeyes, both pupils roll toward gravity via the accelerometer (apps get the `@zos` API that watchfaces can't have)
 - `v9n-card-app/` — bonus Mini Program: v9n consulting business card — logo screen, then swipe right through QR codes (v9n.us, blog, vCard with cell number)
 - `launch-clock-app/` — bonus Mini Program: launch countdown clock (see below)
-- `battery-log-app/` — Mini Program: logs the battery every 15 minutes from a
-  background service (woken by chained alarms) into a file on the watch, and
-  uploads the backlog through the phone to watch-battery on yellow
-  (https://watch-battery.yellow.v9n.us) whenever it is opened. Needs
+- `battery-log-app/` — Mini Program: uploads the battery readings the
+  watch face logs (see below) through the phone to watch-battery on yellow
+  (https://watch-battery.yellow.v9n.us), every time it is opened. Needs
   `app-side/config.js` (gitignored; copy `config.example.js`, password in
   `~/.config/watch-battery/ingest-password` on yellow).
 

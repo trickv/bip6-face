@@ -1,61 +1,53 @@
-// Battery readings on the watch, shared by the background service and the
-// page. @zos/fs only: @zos/storage blanks pages on the Bip 6.
-//   battery.csv  "unix_seconds,percent" per line, oldest first
-//   state.json   { runs, lastRun, alarmId, lastError, lastUpload, uploaded }
+// Battery readings come from the GLX Gears watch face, which appends
+// "unix_seconds,percent" to battery.csv in its own /data on each wake (a
+// Zepp app service on the Bip 6 can run but can't write files). This app
+// reads that file by the face's appId and remembers what it has uploaded.
 import * as fs from '@zos/fs'
 
-const LOG = 'battery.csv'
-const STATE = 'state.json'
-const MAX_LINES = 3000 // ~31 days at one reading per 15 minutes
+export const FACE_APP_ID = 25080701
+const FACE_LOG = 'battery.csv'
+const SENT = 'sent.txt' // newest timestamp the server has acknowledged
 
-function readText(path) {
+// null if the file can't be opened (face not installed / not logging yet)
+export function readFaceLog() {
+  let fd = -1
   try {
-    const s = fs.readFileSync({ path: path, options: { encoding: 'utf8' } })
-    return typeof s === 'string' ? s : ''
+    fd = fs.openSync({ path: FACE_LOG, flag: fs.O_RDONLY, options: { appId: FACE_APP_ID } })
   } catch (e) {
-    return ''
+    return null
   }
-}
-
-function writeText(path, text) {
-  fs.writeFileSync({ path: path, data: text, options: { encoding: 'utf8' } })
-}
-
-export function readReadings() {
-  return readText(LOG)
+  if (typeof fd !== 'number' || fd < 0) return null
+  let text = ''
+  try {
+    const buf = new ArrayBuffer(4096)
+    const view = new Uint8Array(buf)
+    for (;;) {
+      const n = fs.readSync({ fd: fd, buffer: buf })
+      if (!n || n <= 0) break
+      for (let i = 0; i < n; i++) text += String.fromCharCode(view[i])
+      if (n < buf.byteLength) break
+    }
+  } catch (e) {}
+  try {
+    fs.closeSync({ fd: fd })
+  } catch (e) {}
+  return text
     .split('\n')
-    .filter(Boolean)
     .map((l) => l.split(',').map(Number))
-    .filter((r) => r.length === 2 && r[0] > 0 && r[1] >= 0)
+    .filter((r) => r.length === 2 && r[0] > 1.7e9 && r[1] >= 0 && r[1] <= 100)
 }
 
-export function appendReading(t, pct) {
-  const rows = readReadings()
-  // never log the same second twice (service and page can both record)
-  if (rows.length && rows[rows.length - 1][0] === t) return rows.length
-  rows.push([t, pct])
-  const keep = rows.slice(-MAX_LINES)
-  writeText(LOG, keep.map((r) => r.join(',')).join('\n') + '\n')
-  return keep.length
-}
-
-// Drop readings the server has acknowledged (everything up to `t`).
-export function dropUpTo(t) {
-  const keep = readReadings().filter((r) => r[0] > t)
-  writeText(LOG, keep.length ? keep.map((r) => r.join(',')).join('\n') + '\n' : '')
-  return keep.length
-}
-
-export function readState() {
+export function readSent() {
   try {
-    return JSON.parse(readText(STATE) || '{}')
+    const s = fs.readFileSync({ path: SENT, options: { encoding: 'utf8' } })
+    return Number(s) || 0
   } catch (e) {
-    return {}
+    return 0
   }
 }
 
-export function writeState(patch) {
-  const s = Object.assign(readState(), patch)
-  writeText(STATE, JSON.stringify(s))
-  return s
+export function writeSent(t) {
+  try {
+    fs.writeFileSync({ path: SENT, data: String(t), options: { encoding: 'utf8' } })
+  } catch (e) {}
 }
