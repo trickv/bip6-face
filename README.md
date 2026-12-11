@@ -17,11 +17,13 @@ day of week:
   the hm* globals — verified on-device, see branch `probe-api2`. The real
   googly eyes live in the `xeyes-app/` Mini Program instead.)
 - **Sunday: cowsay** — the cow says the time, seconds included.
-- **Battery log (being replaced)**: on each wake, at most every 10
-  minutes, the face appends `unix_seconds,percent` to `battery.csv` in its
-  /data. The Battery Log app cannot see that file (road test, Dec 2026), so
-  sampling is moving to a background service in `battery-log-app/`; for now
-  the face shows a temporary debug line with the result of each write.
+- **Battery log**: on each wake, at most every 10 minutes, the face appends
+  `unix_seconds,percent` to `battery.csv` in its /data (64 KB cap, then it
+  starts over). The Battery Log app reads that file by relative path and
+  uploads it with its own background readings; the two complement each
+  other, because the app's background service can only write while the
+  screen is off. For now the face shows a temporary debug line with the
+  result of each write.
 - **Night (19:00–07:00)**: Saturday and Monday switch to darker versions,
   picked when the face wakes. xeyes gets black eyes with dim grey pupils
   and dimmed digits; Monday becomes "v9n after hours", a dark navy page
@@ -45,8 +47,9 @@ day of week:
   answers while the Zepp app is open on the iPhone. Zepp OS lets a service
   write files only while the screen is off or in always-on mode (official
   App Service guide), which is why the first probes, all run with the
-  screen on, saw every write fail. Includes a temporary Diag page and probe
-  services. Needs `app-side/config.js` (gitignored; copy
+  screen on, saw every write fail. It also uploads the watch face's own log,
+  read by relative path (`../../../js_watchfaces/data/<face appId, 8 hex
+  digits>/`). A Diag page shows the logger's state. Needs `app-side/config.js` (gitignored; copy
   `config.example.js`, password in
   `~/.config/watch-battery/ingest-password` on yellow).
 

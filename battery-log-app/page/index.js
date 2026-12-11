@@ -1,25 +1,29 @@
 // Battery Log: a background service (app-service/logger.js), woken by a
-// repeating alarm about every 15 minutes, appends the battery level to a
-// file on the watch. This page shows what has been logged, takes manual
-// samples, and uploads everything new through the phone to watch-battery on
-// yellow (https://watch-battery.yellow.v9n.us). The phone side only answers
-// while the Zepp app is open on the phone, so a failed upload retries for
-// about a minute.
+// repeating alarm every 15 minutes, appends the battery level to a file on
+// the watch. This page shows what has been logged, takes manual samples,
+// and uploads everything new through the phone to watch-battery on yellow
+// (https://watch-battery.yellow.v9n.us): the background readings, manual
+// samples, and the log the GLX Gears watch face keeps on each wake.
+// The phone side only answers while the Zepp app is open on the phone, so
+// every request has a timeout and a failed upload retries for a while.
 import * as hmUI from '@zos/ui'
 import * as router from '@zos/router'
 import * as alarm from '@zos/alarm'
+import * as service from '@zos/app-service'
 import { Battery } from '@zos/sensor'
 import { queryPermission, requestPermission } from '@zos/app'
 import { BasePage } from '@zeppos/zml/base-page'
 import {
-  appendManual, compactOwnLog, readAlarmId, readManual, readOwnLog, readSent, writeAlarmId, writeSent
+  appendManual, compactOwnLog, readAlarmId, readFaceLog, readManual, readOwnLog,
+  readSent, readSentFace, writeAlarmId, writeSent, writeSentFace
 } from '../utils/log'
 
 const W = 390
 const CHUNK = 400
 const RETRIES = 10
+const REQUEST_MS = 20000
 const LOGGER = 'app-service/logger'
-const PERMS = ['device:os.bg_service', 'device:os.notification', 'device:os.local_storage']
+const PERMS = ['device:os.bg_service']
 const C_TEXT = 0xffffff
 const C_DIM = 0x8a919c
 const C_OK = 0x50c878
@@ -64,6 +68,7 @@ Page(
       })
       this.render()
       this.withPermissions(() => {
+        this.stopLeftovers()
         this.ensureLogger()
         this.render()
       })
@@ -80,9 +85,22 @@ Page(
       }
     },
 
-    // One repeating alarm wakes the logger service about every 15 minutes.
-    // Its id is kept in alarm.txt; a reinstall wipes that file but not the
-    // alarms, so with no known alarm the leftovers are cancelled first.
+    // Nothing of ours should run continuously: the logger is woken by its
+    // alarm and exits at once. A leftover service (an earlier build's ping
+    // test, hung waiting for the phone) can hold the link to the phone and
+    // block every upload, so stop whatever is still running.
+    stopLeftovers() {
+      try {
+        ;(service.getAllAppServices() || []).forEach((f) => {
+          try {
+            service.stop({ file: f, url: f, complete_func: () => {} })
+          } catch (e) {}
+        })
+      } catch (e) {}
+    },
+
+    // One repeating alarm wakes the logger service every 15 minutes. Its id
+    // is kept in alarm.txt; with no known alarm, leftovers are cancelled first.
     ensureLogger() {
       try {
         const id = readAlarmId()
@@ -114,13 +132,32 @@ Page(
       this.upload()
     },
 
+    // Everything the server has not acknowledged, oldest first: background
+    // readings and manual samples newer than sent.txt (manual ones carry
+    // 'm': stored as src manual, drawn as dots), and watch-face readings
+    // newer than sent_face.txt (k 'f').
+    pending() {
+      const sent = readSent()
+      const sentFace = readSentFace()
+      const items = []
+      readOwnLog().forEach((r) => {
+        if (r[0] > sent) items.push({ r: r, k: 'o' })
+      })
+      readManual().forEach((r) => {
+        if (r[0] > sent) items.push({ r: [r[0], r[1], 'm'], k: 'o' })
+      })
+      readFaceLog().forEach((r) => {
+        if (r[0] > sentFace) items.push({ r: r, k: 'f' })
+      })
+      items.sort((a, b) => a.r[0] - b.r[0])
+      return items
+    },
+
     render() {
       try {
         this.wPct.setProperty(hmUI.prop.TEXT, new Battery().getCurrent() + '%')
       } catch (e) {}
       const own = readOwnLog()
-      const manual = readManual()
-      const sent = readSent()
       if (own.length) {
         this.wLog.setProperty(hmUI.prop.TEXT,
           'background log: ' + own.length + ' readings\nnewest ' + stamp(own[own.length - 1][0]))
@@ -131,21 +168,39 @@ Page(
           'background log: nothing yet\n(' + (id ? 'alarm #' + id + ' armed' : 'alarm not armed') + ')')
         this.wLog.setProperty(hmUI.prop.COLOR, C_WARN)
       }
-      // background readings + manual samples, oldest first, one per timestamp;
-      // manual ones carry 'm' (stored as src: manual, drawn as dots)
-      const byT = {}
-      own.forEach((r) => {
-        byT[r[0]] = r
-      })
-      manual.forEach((r) => {
-        byT[r[0]] = [r[0], r[1], 'm']
-      })
-      const all = Object.keys(byT).map((k) => byT[k]).sort((a, b) => a[0] - b[0])
-      const pending = all.filter((r) => r[0] > sent).length
-      this.wSent.setProperty(hmUI.prop.TEXT, 'to upload: ' + pending +
-        (manual.length ? ' · manual samples: ' + manual.length : '') +
+      const items = this.pending()
+      const face = items.filter((it) => it.k === 'f').length
+      const sent = readSent()
+      this.wSent.setProperty(hmUI.prop.TEXT, 'to upload: ' + items.length +
+        (face ? ' (' + face + ' from the watch face)' : '') +
         '\nuploaded up to: ' + (sent ? stamp(sent) : 'nothing yet'))
-      return { rows: all, sent: sent }
+      return items
+    },
+
+    // this.request() with a timer of our own: when the link to the phone is
+    // stuck, ZML's request can wait forever without failing.
+    requestWithTimeout(req) {
+      return new Promise((resolve, reject) => {
+        let done = false
+        const timer = setTimeout(() => {
+          if (done) return
+          done = true
+          reject(new Error('timeout'))
+        }, REQUEST_MS)
+        this.request(req, { timeout: REQUEST_MS })
+          .then((r) => {
+            if (done) return
+            done = true
+            clearTimeout(timer)
+            resolve(r)
+          })
+          .catch((e) => {
+            if (done) return
+            done = true
+            clearTimeout(timer)
+            reject(e)
+          })
+      })
     },
 
     upload(isRetry) {
@@ -154,27 +209,33 @@ Page(
         clearTimeout(this.retryTimer)
         this.retryTimer = null
       }
-      const { rows, sent } = this.render()
-      const fresh = rows.filter((r) => r[0] > sent)
-      if (!fresh.length) return this.note('nothing new to upload')
-      const batch = fresh.slice(0, CHUNK)
+      const items = this.render()
+      if (!items.length) return this.note('nothing new to upload')
+      const batch = items.slice(0, CHUNK)
       this.note('uploading ' + batch.length + '…')
-      this.request({ method: 'UPLOAD', params: { readings: batch } }, { timeout: 30000 })
+      this.requestWithTimeout({ method: 'UPLOAD', params: { readings: batch.map((it) => it.r) } })
         .then((r) => {
           if (!r || r.error) return this.note('upload: ' + ((r && r.error) || 'no reply'), C_BAD)
           this.tries = 0
-          writeSent(batch[batch.length - 1][0])
+          let newestOwn = 0
+          let newestFace = 0
+          batch.forEach((it) => {
+            if (it.k === 'f') newestFace = Math.max(newestFace, it.r[0])
+            else newestOwn = Math.max(newestOwn, it.r[0])
+          })
+          if (newestOwn) writeSent(newestOwn)
+          if (newestFace) writeSentFace(newestFace)
           compactOwnLog(readSent())
           this.note('uploaded ' + batch.length + (r.added !== undefined ? ' (' + r.added + ' new)' : ''), C_OK)
-          if (fresh.length > CHUNK) this.upload()
+          if (items.length > CHUNK) this.upload()
         })
         .catch(() => {
           this.tries = (this.tries || 0) + 1
           if (this.tries <= RETRIES) {
-            this.note('phone unreachable: open Zepp on your phone (retry ' + this.tries + '/' + RETRIES + ')', C_BAD)
+            this.note('no answer from the phone: open Zepp there (retry ' + this.tries + '/' + RETRIES + ')', C_BAD)
             this.retryTimer = setTimeout(() => this.upload(true), 6000)
           } else {
-            this.note('phone unreachable: open Zepp on your phone, then tap Upload', C_BAD)
+            this.note('no answer from the phone: open Zepp there, then tap Upload', C_BAD)
           }
         })
     },
