@@ -18,12 +18,11 @@ day of week:
   googly eyes live in the `xeyes-app/` Mini Program instead.)
 - **Sunday: cowsay** — the cow says the time, seconds included.
 - **Battery log**: on each wake, at most every 10 minutes, the face appends
-  `unix_seconds,percent` to `battery.csv` in its /data (64 KB cap, then it
+  `unix_seconds,percent` to `battery.csv` in its /data (16 KB cap, then it
   starts over). The Battery Log app reads that file by relative path and
   uploads it with its own background readings; the two complement each
   other, because the app's background service can only write while the
-  screen is off. For now the face shows a temporary debug line with the
-  result of each write.
+  screen is off.
 - **Night (19:00–07:00)**: Saturday and Monday switch to darker versions,
   picked when the face wakes. xeyes gets black eyes with dim grey pupils
   and dimmed digits; Monday becomes "v9n after hours", a dark navy page

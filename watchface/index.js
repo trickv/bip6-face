@@ -469,46 +469,22 @@ function buildMonday(night) {
 
 // ---- battery log -----------------------------------------------------------
 // On each wake (at most every 10 minutes) append "unix_seconds,percent" to
-// battery.csv in the face's /data. The Battery Log app reads it with
-// openSync({ options: { appId: 25080701 } }) and uploads it: a Zepp app
-// service on the Bip 6 can run but can't write files, so the face, which
-// wakes dozens of times a day anyway, does the sampling. Never allowed to
-// break the face: every step is guarded.
+// battery.csv in the face's /data. The Battery Log app reads the file by
+// relative path (../../../js_watchfaces/data/<this appId as 8 hex digits>/)
+// and uploads it. That app's own background service logs every 15 minutes,
+// but Zepp OS only lets a service write while the screen is off; the face
+// covers the moments the screen is on. Never allowed to break the face:
+// every step is guarded.
 const BATT_LOG = 'battery.csv'
 const BATT_EVERY_S = 600
-const BATT_MAX_BYTES = 64 * 1024 // ~6 weeks; then start over
+const BATT_MAX_BYTES = 16 * 1024 // about 11 days; then start over (the app re-reads it on every open)
 let battSensor = null
 let lastBattLog = 0
-
-// TEMPORARY on-face debug line for the battery log (the phone bridge doesn't
-// forward watchface console output): result of the last write + file size.
-let battDbg = 'bat -'
-let battDbgText = null
-
-function battSize() {
-  try {
-    const st = hmFS.stat(BATT_LOG)
-    if (st && st[1] === 0 && st[0]) return '' + st[0].size
-    return 'e' + (st ? st[1] : '?')
-  } catch (e) {
-    return 'x'
-  }
-}
-
-function showBattDbg() {
-  try {
-    if (battDbgText) battDbgText.setProperty(hmUI.prop.MORE, { text: battDbg })
-  } catch (e) {}
-}
 
 function logBattery() {
   try {
     const now = Math.floor(new Date().getTime() / 1000)
-    if (now - lastBattLog < BATT_EVERY_S) {
-      battDbg = 'bat skip sz' + battSize()
-      showBattDbg()
-      return
-    }
+    if (now - lastBattLog < BATT_EVERY_S) return
     if (!battSensor) battSensor = hmSensor.createSensor(hmSensor.id.BATTERY)
     const line = now + ',' + battSensor.current + '\n'
     try {
@@ -517,22 +493,14 @@ function logBattery() {
     } catch (e) {}
     const append = typeof hmFS.O_APPEND === 'number' ? hmFS.O_APPEND : 0
     const fd = hmFS.open(BATT_LOG, hmFS.O_WRONLY | hmFS.O_CREAT | append)
-    if (fd < 0) {
-      battDbg = 'bat fd' + fd + ' ap' + append + ' sz' + battSize()
-      showBattDbg()
-      return
-    }
+    if (fd < 0) return
     if (!append) hmFS.seek(fd, 0, hmFS.SEEK_END)
     const buf = new Uint8Array(line.length)
     for (let i = 0; i < line.length; i++) buf[i] = line.charCodeAt(i)
-    const w = hmFS.write(fd, buf.buffer, 0, buf.length)
+    hmFS.write(fd, buf.buffer, 0, buf.length)
     hmFS.close(fd)
     lastBattLog = now
-    battDbg = 'bat fd' + fd + ' w' + w + ' sz' + battSize()
-  } catch (e) {
-    battDbg = 'bat ERR ' + e
-  }
-  showBattDbg()
+  } catch (e) {}
 }
 
 function render() {
@@ -543,11 +511,6 @@ function render() {
   else buildWeekday()
   // tiny build stamp (git commit, baked by gen_version.py at build time)
   cw(hmUI.widget.IMG, { x: 0, y: 426, src: 'version.png' })
-  // TEMPORARY: battery-log debug line (see logBattery)
-  battDbgText = cw(hmUI.widget.TEXT, {
-    x: 70, y: 2, w: 250, h: 26, color: 0xff8800, text_size: 16,
-    align_h: hmUI.align.CENTER_H, text: battDbg
-  })
 }
 
 WatchFace({
