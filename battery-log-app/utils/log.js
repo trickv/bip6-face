@@ -1,74 +1,68 @@
-// Battery readings come from the GLX Gears watch face, which appends
-// "unix_seconds,percent" to battery.csv in its own /data on each wake (a
-// Zepp app service on the Bip 6 can run but can't write files). This app
-// reads that file by the face's appId and remembers what it has uploaded.
+// Battery readings kept on the watch, all in this app's own /data:
+//   battery.csv  "unix_seconds,percent" lines appended by the background
+//                service (app-service/logger.js) about every 15 minutes
+//   manual.csv   samples taken with the Sample button
+//   sent.txt     newest timestamp the server has acknowledged
+//   alarm.txt    id of the repeating alarm that wakes the logger
 import * as fs from '@zos/fs'
 
-export const FACE_APP_ID = 25080701
-const FACE_LOG = 'battery.csv'
-const SENT = 'sent.txt' // newest timestamp the server has acknowledged
-const MANUAL = 'manual.csv' // samples taken with the Sample button
+const OWN_LOG = 'battery.csv'
+const MANUAL = 'manual.csv'
+const SENT = 'sent.txt'
+const ALARM = 'alarm.txt'
 
-// null if the file can't be opened (face not installed / not logging yet)
-export function readFaceLog() {
-  let fd = -1
+function readText(path) {
   try {
-    fd = fs.openSync({ path: FACE_LOG, flag: fs.O_RDONLY, options: { appId: FACE_APP_ID } })
+    const s = fs.readFileSync({ path: path, options: { encoding: 'utf8' } })
+    return typeof s === 'string' ? s : ''
   } catch (e) {
-    return null
+    return ''
   }
-  if (typeof fd !== 'number' || fd < 0) return null
-  let text = ''
+}
+function writeText(path, text) {
   try {
-    const buf = new ArrayBuffer(4096)
-    const view = new Uint8Array(buf)
-    for (;;) {
-      const n = fs.readSync({ fd: fd, buffer: buf })
-      if (!n || n <= 0) break
-      for (let i = 0; i < n; i++) text += String.fromCharCode(view[i])
-      if (n < buf.byteLength) break
-    }
+    fs.writeFileSync({ path: path, data: text, options: { encoding: 'utf8' } })
   } catch (e) {}
-  try {
-    fs.closeSync({ fd: fd })
-  } catch (e) {}
+}
+function parseRows(text) {
   return text
     .split('\n')
     .map((l) => l.split(',').map(Number))
     .filter((r) => r.length === 2 && r[0] > 1.7e9 && r[1] >= 0 && r[1] <= 100)
 }
-
-export function readSent() {
-  try {
-    const s = fs.readFileSync({ path: SENT, options: { encoding: 'utf8' } })
-    return Number(s) || 0
-  } catch (e) {
-    return 0
-  }
+function joinRows(rows) {
+  return rows.length ? rows.map((r) => r.join(',')).join('\n') + '\n' : ''
 }
 
-export function writeSent(t) {
-  try {
-    fs.writeFileSync({ path: SENT, data: String(t), options: { encoding: 'utf8' } })
-  } catch (e) {}
+export function readOwnLog() {
+  return parseRows(readText(OWN_LOG))
 }
 
-// Manual samples live in this app's own /data (pages can write; only the
-// background service couldn't).
+// Drop uploaded rows once the file has grown (a page may write at any time;
+// the service only appends, and does not run while a page is open).
+export function compactOwnLog(sent) {
+  const rows = readOwnLog()
+  if (rows.length < 200) return
+  writeText(OWN_LOG, joinRows(rows.filter((r) => r[0] > sent)))
+}
+
 export function readManual() {
-  try {
-    const s = fs.readFileSync({ path: MANUAL, options: { encoding: 'utf8' } })
-    return (typeof s === 'string' ? s : '')
-      .split('\n')
-      .map((l) => l.split(',').map(Number))
-      .filter((r) => r.length === 2 && r[0] > 1.7e9)
-  } catch (e) {
-    return []
-  }
+  return parseRows(readText(MANUAL))
 }
 
 export function appendManual(t, pct) {
-  // keep the last ~2000 samples; older ones were uploaded long ago
-  const rows = readManual().concat([[t, pct]]).slice(-2000)
-  fs.writeFileSync({ path: MANUAL, data: rows.map((r) => r.join(',')).join('\n') + '\n', options: { encoding: 'utf8' } })
+  writeText(MANUAL, joinRows(readManual().concat([[t, pct]]).slice(-2000)))
+}
+
+export function readSent() {
+  return Number(readText(SENT)) || 0
+}
+export function writeSent(t) {
+  writeText(SENT, String(t))
+}
+export function readAlarmId() {
+  return Number(readText(ALARM)) || 0
+}
+export function writeAlarmId(id) {
+  writeText(ALARM, String(id))
 }

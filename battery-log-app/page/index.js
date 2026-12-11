@@ -1,19 +1,25 @@
-// Battery Log: reads the battery readings the GLX Gears watch face logs on
-// each wake and uploads the new ones, plus manual samples, through the phone
-// to watch-battery on yellow (https://watch-battery.yellow.v9n.us).
-// Uploads on every open. The phone side only answers while the Zepp app is
-// open on the phone, so a failed upload retries for about a minute.
+// Battery Log: a background service (app-service/logger.js), woken by a
+// repeating alarm about every 15 minutes, appends the battery level to a
+// file on the watch. This page shows what has been logged, takes manual
+// samples, and uploads everything new through the phone to watch-battery on
+// yellow (https://watch-battery.yellow.v9n.us). The phone side only answers
+// while the Zepp app is open on the phone, so a failed upload retries for
+// about a minute.
 import * as hmUI from '@zos/ui'
 import * as router from '@zos/router'
+import * as alarm from '@zos/alarm'
 import { Battery } from '@zos/sensor'
 import { queryPermission, requestPermission } from '@zos/app'
 import { BasePage } from '@zeppos/zml/base-page'
-import { appendManual, readFaceLog, readManual, readSent, writeSent } from '../utils/log'
+import {
+  appendManual, compactOwnLog, readAlarmId, readManual, readOwnLog, readSent, writeAlarmId, writeSent
+} from '../utils/log'
 
 const W = 390
 const CHUNK = 400
 const RETRIES = 10
-const DIAG_PERMS = ['device:os.bg_service', 'device:os.notification', 'device:os.local_storage']
+const LOGGER = 'app-service/logger'
+const PERMS = ['device:os.bg_service', 'device:os.notification', 'device:os.local_storage']
 const C_TEXT = 0xffffff
 const C_DIM = 0x8a919c
 const C_OK = 0x50c878
@@ -51,26 +57,48 @@ Page(
         })
       button(40, 332, 150, 56, 22, 'Sample', () => this.sample())
       button(200, 332, 150, 56, 22, 'Upload', () => this.upload())
-      button(140, 396, 110, 38, 18, 'Diag', () => this.openDiag())
-      this.render()
-      this.upload()
-    },
-
-    // TEMPORARY: the diagnostics page needs the background-service,
-    // notification and storage permissions granted first
-    openDiag() {
-      const go = () => {
+      button(140, 396, 110, 38, 18, 'Diag', () => {
         try {
           router.push({ url: 'page/diag' })
         } catch (e) {}
-      }
+      })
+      this.render()
+      this.withPermissions(() => {
+        this.ensureLogger()
+        this.render()
+      })
+      this.upload()
+    },
+
+    withPermissions(next) {
       try {
-        const status = queryPermission({ permissions: DIAG_PERMS })
-        if (status.every((x) => x === 2)) return go()
-        requestPermission({ permissions: DIAG_PERMS, callback: () => go() })
+        const status = queryPermission({ permissions: PERMS })
+        if (status.every((x) => x === 2)) return next()
+        requestPermission({ permissions: PERMS, callback: () => next() })
       } catch (e) {
-        go()
+        next()
       }
+    },
+
+    // One repeating alarm wakes the logger service about every 15 minutes.
+    // Its id is kept in alarm.txt; a reinstall wipes that file but not the
+    // alarms, so with no known alarm the leftovers are cancelled first.
+    ensureLogger() {
+      try {
+        const id = readAlarmId()
+        const pending = alarm.getAllAlarms() || []
+        if (id && pending.indexOf(id) >= 0) return
+        pending.forEach((a) => {
+          try {
+            alarm.cancel(a)
+          } catch (e) {}
+        })
+        const newId = alarm.set({
+          url: LOGGER, delay: 120, store: true,
+          repeat_type: alarm.REPEAT_MINUTE, repeat_period: 15, repeat_duration: 1
+        })
+        if (newId) writeAlarmId(newId)
+      } catch (e) {}
     },
 
     // Manual sample: record now, then upload it (and anything else pending).
@@ -86,42 +114,36 @@ Page(
       this.upload()
     },
 
-    // Face log + manual samples, oldest first, one per timestamp. Manual
-    // samples carry a third field 'm', which the server stores as
-    // src: manual and the chart draws as dots.
-    allReadings() {
-      const face = readFaceLog()
-      const byT = {}
-      ;(face || []).forEach((r) => {
-        byT[r[0]] = r
-      })
-      readManual().forEach((r) => {
-        byT[r[0]] = [r[0], r[1], 'm']
-      })
-      return {
-        face: face,
-        rows: Object.keys(byT).map((k) => byT[k]).sort((a, b) => a[0] - b[0])
-      }
-    },
-
     render() {
       try {
         this.wPct.setProperty(hmUI.prop.TEXT, new Battery().getCurrent() + '%')
       } catch (e) {}
-      const { face: rows, rows: all } = this.allReadings()
-      const manual = readManual().length
+      const own = readOwnLog()
+      const manual = readManual()
       const sent = readSent()
-      if (rows === null) {
-        this.wLog.setProperty(hmUI.prop.TEXT, 'no log from the watch face yet\n(needs GLX Gears 1.0.6+)')
-        this.wLog.setProperty(hmUI.prop.COLOR, C_WARN)
+      if (own.length) {
+        this.wLog.setProperty(hmUI.prop.TEXT,
+          'background log: ' + own.length + ' readings\nnewest ' + stamp(own[own.length - 1][0]))
+        this.wLog.setProperty(hmUI.prop.COLOR, C_OK)
       } else {
-        this.wLog.setProperty(hmUI.prop.TEXT, 'face log: ' + rows.length + ' readings' +
-          (rows.length ? '\nnewest ' + stamp(rows[rows.length - 1][0]) : ''))
-        this.wLog.setProperty(hmUI.prop.COLOR, rows.length ? C_OK : C_WARN)
+        const id = readAlarmId()
+        this.wLog.setProperty(hmUI.prop.TEXT,
+          'background log: nothing yet\n(' + (id ? 'alarm #' + id + ' armed' : 'alarm not armed') + ')')
+        this.wLog.setProperty(hmUI.prop.COLOR, C_WARN)
       }
+      // background readings + manual samples, oldest first, one per timestamp;
+      // manual ones carry 'm' (stored as src: manual, drawn as dots)
+      const byT = {}
+      own.forEach((r) => {
+        byT[r[0]] = r
+      })
+      manual.forEach((r) => {
+        byT[r[0]] = [r[0], r[1], 'm']
+      })
+      const all = Object.keys(byT).map((k) => byT[k]).sort((a, b) => a[0] - b[0])
       const pending = all.filter((r) => r[0] > sent).length
       this.wSent.setProperty(hmUI.prop.TEXT, 'to upload: ' + pending +
-        (manual ? ' · manual samples: ' + manual : '') +
+        (manual.length ? ' · manual samples: ' + manual.length : '') +
         '\nuploaded up to: ' + (sent ? stamp(sent) : 'nothing yet'))
       return { rows: all, sent: sent }
     },
@@ -142,6 +164,7 @@ Page(
           if (!r || r.error) return this.note('upload: ' + ((r && r.error) || 'no reply'), C_BAD)
           this.tries = 0
           writeSent(batch[batch.length - 1][0])
+          compactOwnLog(readSent())
           this.note('uploaded ' + batch.length + (r.added !== undefined ? ' (' + r.added + ' new)' : ''), C_OK)
           if (fresh.length > CHUNK) this.upload()
         })

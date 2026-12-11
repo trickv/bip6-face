@@ -1,7 +1,7 @@
-// TEMPORARY probe: what can a background service persist and reach?
-// Runs when an alarm wakes it with the app closed (param r1, r2, r3; the
-// Diag page arms all three) or when the Diag page starts it (param s1).
-// Reports through watch notifications, the one channel proven to work.
+// TEMPORARY probe: what can a background service persist? Runs when an
+// alarm wakes it with the app closed (param r1, r2; armed from the Diag
+// page) or when the Diag page starts it with the screen on (param now).
+// Reports through a watch notification, the one channel proven to work.
 import { notify } from '@zos/notification'
 import * as fs from '@zos/fs'
 import { LocalStorage } from '@zos/storage'
@@ -13,11 +13,6 @@ function short(e) {
 function hm() {
   const t = new Date()
   return t.getHours() + ':' + (t.getMinutes() < 10 ? '0' : '') + t.getMinutes()
-}
-function say(title, content) {
-  try {
-    notify({ title: title, content: content, actions: [] })
-  } catch (e) {}
 }
 function bytes(s) {
   const b = new Uint8Array(s.length)
@@ -64,39 +59,19 @@ AppService({
     } catch (e) {
       r.push('LS:' + short(e))
     }
-    // the app instance and ZML messaging, the way a page gets them
-    let messaging = null
+    // is the app instance (and ZML's messaging object) present in this context
     try {
       const app = getApp()
       const g = app && app._options && app._options.globalData
-      messaging = g && g.messaging
-      r.push('app=' + (app ? 'y' : 'n') + ' msg=' + (messaging && typeof messaging.request === 'function' ? 'y' : 'n'))
+      r.push('app=' + (app ? 'y' : 'n') + ' msg=' + (g && g.messaging ? 'y' : 'n'))
     } catch (e) {
       r.push('app:' + short(e))
     }
-    say('Probe ' + mark, r.join(' '))
-    // a round trip to the phone, like a page's request
-    let done = false
-    const finish = (text) => {
-      if (done) return
-      done = true
-      say('Probe ' + run + ' ping', text)
-      try {
-        exit()
-      } catch (e) {}
-    }
-    if (!messaging || typeof messaging.request !== 'function') return finish('no messaging object')
-    const t0 = Date.now()
     try {
-      messaging
-        .request({ method: 'PING' }, { timeout: 10000 })
-        .then((res) => finish('ok in ' + (Date.now() - t0) + ' ms' + (res && res.now ? '' : ' (odd reply)')))
-        .catch((e) => finish('ERR ' + short(e)))
-    } catch (e) {
-      finish('threw ' + short(e))
-    }
+      notify({ title: 'Probe ' + mark, content: r.join(' '), actions: [] })
+    } catch (e) {}
     try {
-      setTimeout(() => finish('no reply in 15 s'), 15000)
+      exit()
     } catch (e) {}
   },
   onDestroy() {}

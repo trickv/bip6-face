@@ -17,13 +17,11 @@ day of week:
   the hm* globals — verified on-device, see branch `probe-api2`. The real
   googly eyes live in the `xeyes-app/` Mini Program instead.)
 - **Sunday: cowsay** — the cow says the time, seconds included.
-- **Battery log**: on each wake, at most every 10 minutes, the face appends
-  `unix_seconds,percent` to `battery.csv` in its /data (64 KB cap, then it
-  starts over). The Battery Log app reads it by the face's appId. Why not a
-  background service: on the Bip 6 (Dec 2026 probes) a Zepp app service
-  runs, on start() and on alarms, but can't write files (writeFileSync is
-  a silent no-op, openSync for write returns -1), and its LocalStorage
-  isn't shared with the app's pages, so it has no way to hand data over.
+- **Battery log (being replaced)**: on each wake, at most every 10
+  minutes, the face appends `unix_seconds,percent` to `battery.csv` in its
+  /data. The Battery Log app cannot see that file (road test, Dec 2026), so
+  sampling is moving to a background service in `battery-log-app/`; for now
+  the face shows a temporary debug line with the result of each write.
 - **Night (19:00–07:00)**: Saturday and Monday switch to darker versions,
   picked when the face wakes. xeyes gets black eyes with dim grey pupils
   and dimmed digits; Monday becomes "v9n after hours", a dark navy page
@@ -39,10 +37,17 @@ day of week:
 - `xeyes-app/` — bonus Mini Program: true xeyes, both pupils roll toward gravity via the accelerometer (apps get the `@zos` API that watchfaces can't have)
 - `v9n-card-app/` — bonus Mini Program: v9n consulting business card — logo screen, then swipe right through QR codes (v9n.us, blog, vCard with cell number)
 - `launch-clock-app/` — bonus Mini Program: launch countdown clock (see below)
-- `battery-log-app/` — Mini Program: uploads the battery readings the
-  watch face logs (see below) through the phone to watch-battery on yellow
-  (https://watch-battery.yellow.v9n.us), every time it is opened. Needs
-  `app-side/config.js` (gitignored; copy `config.example.js`, password in
+- `battery-log-app/` — Mini Program: a background service, woken by a
+  repeating alarm about every 15 minutes, appends the battery level to a
+  file on the watch; the page uploads new readings and manual samples
+  through the phone to watch-battery on yellow
+  (https://watch-battery.yellow.v9n.us) when opened. The phone side only
+  answers while the Zepp app is open on the iPhone. Zepp OS lets a service
+  write files only while the screen is off or in always-on mode (official
+  App Service guide), which is why the first probes, all run with the
+  screen on, saw every write fail. Includes a temporary Diag page and probe
+  services. Needs `app-side/config.js` (gitignored; copy
+  `config.example.js`, password in
   `~/.config/watch-battery/ingest-password` on yellow).
 
 ## Build
