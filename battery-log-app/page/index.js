@@ -172,8 +172,8 @@ Page(
       const face = items.filter((it) => it.k === 'f').length
       const sent = readSent()
       this.wSent.setProperty(hmUI.prop.TEXT, 'to upload: ' + items.length +
-        (face ? ' (' + face + ' from the watch face)' : '') +
-        '\nuploaded up to: ' + (sent ? stamp(sent) : 'nothing yet'))
+        (face ? ' (face: ' + face + ')' : '') +
+        '\nsent up to: ' + (sent ? stamp(sent) : 'nothing yet'))
       return items
     },
 
