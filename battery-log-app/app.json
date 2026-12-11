@@ -5,14 +5,19 @@
     "appName": "Battery Log",
     "appType": "app",
     "version": {
-      "code": 9,
-      "name": "1.0.9"
+      "code": 10,
+      "name": "1.0.10"
     },
     "icon": "icon.png",
     "vender": "trickv",
     "description": "Uploads the battery readings the GLX Gears face logs, through the phone"
   },
-  "permissions": [],
+  "permissions": [
+    "device:os.bg_service",
+    "device:os.alarm",
+    "device:os.notification",
+    "device:os.local_storage"
+  ],
   "runtime": {
     "apiVersion": {
       "compatible": "4.0",
@@ -25,11 +30,17 @@
       "module": {
         "page": {
           "pages": [
-            "page/index"
+            "page/index",
+            "page/diag"
           ]
         },
         "app-side": {
           "path": "app-side/index"
+        },
+        "app-service": {
+          "services": [
+            "app-service/probe"
+          ]
         }
       },
       "platforms": [

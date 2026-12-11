@@ -45,6 +45,8 @@ AppSideService(
     onInit() {},
     onRequest(req, res) {
       if (req.method === 'UPLOAD') upload(req.params, res)
+      // PING: used by the background-service probe to test a round trip
+      else if (req.method === 'PING') res(null, { now: Date.now() })
     },
     onRun() {},
     onDestroy() {}

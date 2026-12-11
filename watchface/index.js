@@ -480,10 +480,35 @@ const BATT_MAX_BYTES = 64 * 1024 // ~6 weeks; then start over
 let battSensor = null
 let lastBattLog = 0
 
+// TEMPORARY on-face debug line for the battery log (the phone bridge doesn't
+// forward watchface console output): result of the last write + file size.
+let battDbg = 'bat -'
+let battDbgText = null
+
+function battSize() {
+  try {
+    const st = hmFS.stat(BATT_LOG)
+    if (st && st[1] === 0 && st[0]) return '' + st[0].size
+    return 'e' + (st ? st[1] : '?')
+  } catch (e) {
+    return 'x'
+  }
+}
+
+function showBattDbg() {
+  try {
+    if (battDbgText) battDbgText.setProperty(hmUI.prop.MORE, { text: battDbg })
+  } catch (e) {}
+}
+
 function logBattery() {
   try {
     const now = Math.floor(new Date().getTime() / 1000)
-    if (now - lastBattLog < BATT_EVERY_S) return
+    if (now - lastBattLog < BATT_EVERY_S) {
+      battDbg = 'bat skip sz' + battSize()
+      showBattDbg()
+      return
+    }
     if (!battSensor) battSensor = hmSensor.createSensor(hmSensor.id.BATTERY)
     const line = now + ',' + battSensor.current + '\n'
     try {
@@ -492,14 +517,22 @@ function logBattery() {
     } catch (e) {}
     const append = typeof hmFS.O_APPEND === 'number' ? hmFS.O_APPEND : 0
     const fd = hmFS.open(BATT_LOG, hmFS.O_WRONLY | hmFS.O_CREAT | append)
-    if (fd < 0) return
+    if (fd < 0) {
+      battDbg = 'bat fd' + fd + ' ap' + append + ' sz' + battSize()
+      showBattDbg()
+      return
+    }
     if (!append) hmFS.seek(fd, 0, hmFS.SEEK_END)
     const buf = new Uint8Array(line.length)
     for (let i = 0; i < line.length; i++) buf[i] = line.charCodeAt(i)
-    hmFS.write(fd, buf.buffer, 0, buf.length)
+    const w = hmFS.write(fd, buf.buffer, 0, buf.length)
     hmFS.close(fd)
     lastBattLog = now
-  } catch (e) {}
+    battDbg = 'bat fd' + fd + ' w' + w + ' sz' + battSize()
+  } catch (e) {
+    battDbg = 'bat ERR ' + e
+  }
+  showBattDbg()
 }
 
 function render() {
@@ -510,6 +543,11 @@ function render() {
   else buildWeekday()
   // tiny build stamp (git commit, baked by gen_version.py at build time)
   cw(hmUI.widget.IMG, { x: 0, y: 426, src: 'version.png' })
+  // TEMPORARY: battery-log debug line (see logBattery)
+  battDbgText = cw(hmUI.widget.TEXT, {
+    x: 70, y: 2, w: 250, h: 26, color: 0xff8800, text_size: 16,
+    align_h: hmUI.align.CENTER_H, text: battDbg
+  })
 }
 
 WatchFace({
